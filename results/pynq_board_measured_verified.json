@@ -1,0 +1,78 @@
+{
+  "board": "AMD-Xilinx PYNQ-Z2 (Zynq-7020 xc7z020clg400-1 @ 100 MHz)",
+  "intra": {
+    "bitstream": "ssan_pynqz2_top.bit",
+    "dataset": "mitbih_intra_test.npz",
+    "total_beats": 20071,
+    "overall_accuracy_pct": 99.04,
+    "macro_f1_pct": 92.36,
+    "latency_ms": {"mean": 5.535, "max": 9.523},
+    "throughput_beats_per_sec": 175.2,
+    "avg_timesteps": 5.47,
+    "tmax": 8,
+    "timestep_savings_pct": 31.6,
+    "mean_spike_sparsity_pct": 84.38,
+    "total_duration_sec": 114.556,
+    "confusion_matrix": [
+      [17940, 30, 12, 1],
+      [70, 470, 4, 0],
+      [25, 3, 1356, 4],
+      [40, 0, 4, 112]
+    ],
+    "vivado": {
+      "lut_used": 10462, "lut_pct": 19.67,
+      "ff_used": 7483, "ff_pct": 7.03,
+      "bram_tiles": 25.5, "bram_pct": 18.21,
+      "dsp_used": 0, "dsp_pct": 0.0,
+      "wns_ns": 0.021, "failing_endpoints": 0,
+      "accel_ip_power_w": 0.059, "pl_dynamic_power_w": 0.091, "total_power_w": 1.762
+    }
+  },
+  "inter": {
+    "bitstream": "ssan_pynqz2_v2_inter.bit",
+    "dataset": "mitbih_inter_test.npz",
+    "total_beats": 49639,
+    "overall_accuracy_pct": 91.87,
+    "macro_f1_pct": 45.69,
+    "latency_ms": {"mean": 4.866, "max": 16.763},
+    "throughput_beats_per_sec": 198.6,
+    "avg_timesteps": 4.68,
+    "tmax": 8,
+    "timestep_savings_pct": 41.5,
+    "mean_spike_sparsity_pct": 82.19,
+    "total_duration_sec": 249.934,
+    "confusion_matrix": [
+      [42730, 382, 479, 607],
+      [920, 117, 794, 4],
+      [446, 11, 2753, 8],
+      [364, 0, 21, 3]
+    ],
+    "vivado": {
+      "lut_used": 10380, "lut_pct": 19.51,
+      "ff_used": 7477, "ff_pct": 7.03,
+      "bram_tiles": 25.5, "bram_pct": 18.21,
+      "dsp_used": 0, "dsp_pct": 0.0,
+      "wns_ns": 0.004, "failing_endpoints": 0,
+      "accel_ip_power_w": 0.056, "pl_dynamic_power_w": 0.090, "total_power_w": 1.761
+    }
+  },
+  "basepaper": {
+    "citation": "Banjo & Ghoraani, Sensors 2026 (26-03723-v2)",
+    "params": 65539,
+    "intra_acc_pct": 99.02,
+    "intra_macro_f1_fpga_pct": 89.63,
+    "intra_macro_f1_gpu_pct": 91.10,
+    "intra_f1_per_class_pct": [99.34, 88.61, 96.42, 74.16],
+    "inter_ds2_acc_pct": 89.31,
+    "inter_ds2_normal_f1_pct": 94.6,
+    "inter_ds2_veb_f1_pct": 80.4,
+    "latency_ms": 11.54,
+    "throughput_bps": 86.63,
+    "lut_used": 19580, "lut_pct": 36.80,
+    "ff_used": 23646, "ff_pct": 22.22,
+    "bram_ramb18": 188, "bram_pct": 67.14,
+    "dsp_used": 220, "dsp_pct": 100.0,
+    "accel_ip_power_w": 0.330,
+    "total_power_w": 2.02
+  }
+}

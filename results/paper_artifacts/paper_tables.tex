@@ -1,0 +1,63 @@
+% Auto-generated Camera-Ready LaTeX Tables for SSAN V2.3 on PYNQ-Z2
+% Requires \usepackage{booktabs}
+
+\begin{table}[t]
+\centering
+\caption{Intra-Patient Arrhythmia Classification on MIT-BIH ($n=20,071$ Beats) Measured on PYNQ-Z2 vs. Basepaper}
+\label{tab:intra_cls}
+\begin{tabular}{lccccc}
+\toprule
+\textbf{Class / Metric} & \textbf{Support} & \textbf{Prec. (\%)} & \textbf{Rec. (\%)} & \textbf{Spec. (\%)} & \textbf{F1 (\%)} \\
+\midrule
+Normal (N) & 17,983 & 99.25 & 99.76 & 93.53 & \textbf{99.51} \\
+SVEB (S)   & 544 & 93.44 & 86.40 & 99.83 & \textbf{89.78} \\
+VEB (V)    & 1,388 & 98.55 & 97.69 & 99.89 & \textbf{98.12} \\
+Fusion (F) & 156 & 95.73 & 71.79 & 99.97 & \textbf{82.05} \\
+\midrule
+\textbf{Overall / Macro (Ours FPGA)} & \textbf{20,071} & \multicolumn{2}{c}{Acc: \textbf{99.04\%}} & \multicolumn{2}{c}{Macro F1: \textbf{92.36\%}} \\
+Basepaper FPGA (Sensors 2026) & --- & \multicolumn{2}{c}{Acc: 99.02\%} & \multicolumn{2}{c}{Macro F1: 89.63\%} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Hardware Resource, Timing, Power, and Latency Comparison on Zynq-7020 (PYNQ-Z2 @ 100 MHz)}
+\label{tab:hw_cmp}
+\begin{tabular}{lccc}
+\toprule
+\textbf{Metric} & \textbf{Basepaper FPGA} & \textbf{Ours V2.3 (Intra)} & \textbf{Ours V2.3 (Inter)} \\
+\midrule
+Parameters & 65,539 & \textbf{55,898} & \textbf{55,898} \\
+DSP48E1 Slices (220) & 220 (100.00\%) & \textbf{0 (0.00\%)} & \textbf{0 (0.00\%)} \\
+Slice LUTs (53,200) & 19,580 (36.80\%) & \textbf{10,462 (19.67\%)} & \textbf{10,380 (19.51\%)} \\
+Slice Flip-Flops (106,400) & 23,646 (22.22\%) & \textbf{7,483 (7.03\%)} & \textbf{7,477 (7.03\%)} \\
+Block RAM (RAMB18 equiv / 280) & 188 (67.14\%) & \textbf{51 (18.21\%)} & \textbf{51 (18.21\%)} \\
+WNS @ 100 MHz & --- & +0.021 ns & +0.004 ns \\
+Accelerator IP Power & 0.330 W & \textbf{0.059 W} & \textbf{0.056 W} \\
+Total On-Chip Power & 2.02 W & \textbf{1.762 W} & \textbf{1.761 W} \\
+Measured Avg Latency / Beat & 11.54 ms & \textbf{5.535 ms} & \textbf{4.866 ms} \\
+Measured Throughput & 86.63 beats/s & \textbf{175.2 beats/s} & \textbf{198.6 beats/s} \\
+Avg Timesteps (DTC) / Sparsity & --- & 5.47/8 (84.38\%) & 4.68/8 (82.19\%) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Cross-Subject Inter-Patient Generalization (DS1 $\rightarrow$ DS2, $n=49,639$ Beats) on PYNQ-Z2}
+\label{tab:inter_cls}
+\begin{tabular}{lccccc}
+\toprule
+\textbf{Class / Benchmark} & \textbf{Support} & \textbf{Prec. (\%)} & \textbf{Rec. (\%)} & \textbf{Spec. (\%)} & \textbf{F1 (\%)} \\
+\midrule
+Normal (N) & 44,198 & 96.11 & 96.68 & 68.20 & \textbf{96.39} \\
+SVEB (S)   & 1,835 & 22.94 & 6.38 & 99.18 & 9.98 \\
+VEB (V)    & 3,218 & 68.03 & 85.55 & 97.21 & 75.79 \\
+Fusion (F) & 388 & 0.48 & 0.77 & 98.74 & 0.59 \\
+\midrule
+\textbf{Ours DS2 Overall (FPGA)} & \textbf{49,639} & \multicolumn{2}{c}{Acc: \textbf{91.87\%}} & \multicolumn{2}{c}{Macro F1: 45.69\%} \\
+Basepaper Sec 4.8 (DS2) & --- & \multicolumn{2}{c}{Acc: 89.31\%} & \multicolumn{2}{c}{N F1: 94.6\%, V F1: 80.4\%} \\
+\bottomrule
+\end{tabular}
+\end{table}
