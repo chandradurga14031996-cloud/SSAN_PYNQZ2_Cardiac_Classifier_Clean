@@ -1,0 +1,87 @@
+{
+  "optimization_strategy": "Feature-Space SMOTE (RR features) + Temporal Shift Jitter (waveforms) + Class-Balanced Focal Loss",
+  "overall_accuracy": 76.41773605431213,
+  "macro_f1": 40.44006241911725,
+  "veb_sensitivity": 92.60410192666252,
+  "veb_precision": 49.32958119516636,
+  "avg_timesteps": 7.655,
+  "mean_sops": 469548.4533333333,
+  "mean_sparsity": 71.75330969853232,
+  "per_class": {
+    "Normal": {
+      "precision": 97.52221847226909,
+      "recall": 78.45377618896782,
+      "specificity": 83.80812350670833,
+      "f1": 86.95488627529654,
+      "support": 44198
+    },
+    "SVEB": {
+      "precision": 7.112616426756986,
+      "recall": 13.732970027247957,
+      "specificity": 93.11563885867291,
+      "f1": 9.371513573819264,
+      "support": 1835
+    },
+    "VEB": {
+      "precision": 49.32958119516636,
+      "recall": 92.60410192666252,
+      "specificity": 93.40600159410612,
+      "f1": 64.36980235446592,
+      "support": 3218
+    },
+    "Fusion": {
+      "precision": 0.577906201378084,
+      "recall": 6.701030927835052,
+      "specificity": 90.91795090455015,
+      "f1": 1.0640474728872518,
+      "support": 388
+    }
+  },
+  "noise_stress_testing_nstdb": [
+    {
+      "noise_level": "Clean",
+      "snr_db": 999,
+      "accuracy": 76.41773605431213,
+      "macro_f1": 40.44006241911725,
+      "veb_se": 92.60410192666252,
+      "veb_pp": 49.32958119516636,
+      "sveb_se": 13.732970027247957
+    },
+    {
+      "noise_level": "+18 dB SNR",
+      "snr_db": 18,
+      "accuracy": 86.78055561151514,
+      "macro_f1": 46.49790196540075,
+      "veb_se": 81.63455562461156,
+      "veb_pp": 78.67625037436358,
+      "sveb_se": 11.498637602179837
+    },
+    {
+      "noise_level": "+12 dB SNR",
+      "snr_db": 12,
+      "accuracy": 90.90835834726727,
+      "macro_f1": 44.717058562805,
+      "veb_se": 67.27781230577999,
+      "veb_pp": 84.30685358255452,
+      "sveb_se": 5.667574931880108
+    },
+    {
+      "noise_level": "+6 dB SNR",
+      "snr_db": 6,
+      "accuracy": 90.64848204033119,
+      "macro_f1": 35.56959784334496,
+      "veb_se": 30.546923555003108,
+      "veb_pp": 85.18197573656846,
+      "sveb_se": 0.9264305177111717
+    },
+    {
+      "noise_level": "0 dB SNR",
+      "snr_db": 0,
+      "accuracy": 89.26247507000544,
+      "macro_f1": 25.477772303595035,
+      "veb_se": 3.6979490366687386,
+      "veb_pp": 64.67391304347827,
+      "sveb_se": 0.2724795640326975
+    }
+  ]
+}

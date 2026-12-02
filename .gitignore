@@ -1,0 +1,38 @@
+# Byte-compiled / Python artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Virtual environments
+venv/
+env/
+.venv/
+
+# Jupyter / IDE checkpoints
+.ipynb_checkpoints/
+.vscode/
+
+# Vivado generated projects, runs, caches, and logs (reproducible via vivado/*.tcl)
+vivado/ssan_v2_proj_*/
+vivado/ssan_pynqz2_proj*/
+*.jou
+*.log
+*.pb
+*.wdb
+*.str
+*.backup.jou
+*.backup.log
+.Xil/
+xsim.dir/
+
+# Large raw MIT-BIH dataset & training caches (re-fetch via wfdb / src/download_mitbih_and_evaluate.py)
+dataset/
+data/ds1_extracted_cache.npz
+data/ds2_extracted_cache.npz
+mitdb/
+src/Untitled-1.py
+
+# OS files
+.DS_Store
+Thumbs.db

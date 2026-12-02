@@ -1,0 +1,40 @@
+{
+  "optimization_strategy": "Path A: 6 Clinical Enriched Descriptors + Feature SMOTE + Focal Loss (100% Zero-RTL-Change)",
+  "overall_accuracy": 86.9155301275207,
+  "macro_f1": 43.485892947543434,
+  "veb_sensitivity": 85.30142945929148,
+  "veb_precision": 63.2197144173192,
+  "avg_timesteps": 10.0,
+  "mean_sops": 444254.1766666667,
+  "mean_sparsity": 78.68188053682401,
+  "per_class": {
+    "Normal": {
+      "precision": 95.60911897411542,
+      "recall": 91.09235712023168,
+      "specificity": 66.01727623598603,
+      "f1": 93.29610233118598,
+      "support": 44198
+    },
+    "SVEB": {
+      "precision": 8.108108108108109,
+      "recall": 7.3569482288828345,
+      "specificity": 96.79943100995733,
+      "f1": 7.714285714285714,
+      "support": 1835
+    },
+    "VEB": {
+      "precision": 63.2197144173192,
+      "recall": 85.30142945929148,
+      "specificity": 96.55974666637944,
+      "f1": 72.61904761904762,
+      "support": 3218
+    },
+    "Fusion": {
+      "precision": 0.19710906701708278,
+      "recall": 0.7731958762886598,
+      "specificity": 96.91579866398652,
+      "f1": 0.31413612565445026,
+      "support": 388
+    }
+  }
+}
