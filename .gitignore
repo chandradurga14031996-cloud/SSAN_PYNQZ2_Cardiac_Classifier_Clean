@@ -36,3 +36,14 @@ src/Untitled-1.py
 # OS files
 .DS_Store
 Thumbs.db
+
+# LaTeX build auxiliaries
+*.aux
+*.bbl
+*.blg
+*.out
+*.toc
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+paper/tex_probe*

@@ -1,0 +1,810 @@
+\documentclass[10pt,twocolumn]{article}
+\usepackage[letterpaper,top=0.76in,bottom=0.76in,left=0.68in,right=0.68in,columnsep=0.22in]{geometry}
+\usepackage{amsmath,amssymb,graphicx,booktabs,array,url,xcolor,multirow}
+\linespread{1.05}
+
+\graphicspath{{../results/paper_artifacts/}}
+
+% IEEE Transactions-inspired SCI Section Numbering
+\renewcommand{\thesection}{\Roman{section}}
+\renewcommand{\thesubsection}{\Alph{subsection}}
+\renewcommand{\thesubsubsection}{\arabic{subsubsection}}
+
+\makeatletter
+\renewcommand{\section}{\@startsection{section}{1}{\z@}%
+  {2.2ex plus 0.5ex minus 0.2ex}{1.0ex plus 0.2ex}{\normalfont\normalsize\bfseries\centering}}
+\renewcommand{\subsection}{\@startsection{subsection}{2}{\z@}%
+  {1.8ex plus 0.4ex minus 0.2ex}{0.7ex plus 0.1ex}{\normalfont\normalsize\itshape}}
+\makeatother
+
+% Boxed Algorithm environment using standard tabular (no external dependencies)
+\newcounter{algcounter}
+\newenvironment{hwalgorithm}[2]{%
+  \refstepcounter{algcounter}%
+  \begin{table}[t]
+  \centering
+  \small
+  \begin{tabular}{@{}p{0.96\columnwidth}@{}}
+  \toprule
+  \textbf{Algorithm \thealgcounter:} #1 \label{#2} \\
+  \midrule
+}{%
+  \\ \bottomrule
+  \end{tabular}
+  \end{table}
+}
+
+\title{\Large\bfseries A Zero-DSP Quantized Spiking Self-Attention Accelerator with Dynamic Timestep Control on Zynq-7020 FPGA for Real-Time ECG Arrhythmia Classification}
+
+\author{
+  \normalsize Chandradurga Swaminathan \\
+  \small\textit{Department of Electronics and Communication Engineering / Edge Neuromorphic Systems} \\
+  \small\textit{Correspondence and Artifact Repository: \url{https://github.com/chandradurga}}
+}
+\date{}
+
+\begin{document}
+
+\twocolumn[
+  \begin{@twocolumnfalse}
+    \maketitle
+    \vspace{-1.4em}
+    \begin{center}
+      \begin{minipage}{0.95\textwidth}
+        \small
+        \noindent\textbf{\textit{Abstract}---Continuous ambulatory electrocardiogram (ECG) arrhythmia screening on wearable and point-of-care edge devices requires balancing high diagnostic sensitivity for rare ventricular and supraventricular ectopic events against strict silicon area, memory, latency, and power budgets. Although directly trained Spiking Neural Networks (SNNs) offer event-driven sparsity, recent FPGA implementations saturate on-chip Digital Signal Processing (DSP) slices, rely on High-Level Synthesis (HLS) overhead, omit self-attention context across morphological features, or require elevated per-beat inference latency. In this paper, we propose a hardware-exact \textit{Compact Quantized Spiking Self-Attention Network (SSAN V2.3)} mapped to a pure-Verilog, zero-DSP register-transfer-level (RTL) accelerator on an AMD-Xilinx PYNQ-Z2 (Zynq-7020 SoC) operating at 100\,MHz. The architecture integrates a static quantized 1D convolutional front-end with a recurrent spiking backbone incorporating a multiplier-free 45-bin \textit{popcount}-based Spiking Self-Attention (SSA) mechanism, R--R interval temporal fusion, a hardware Dynamic Timestep Controller (DTC) enabling early termination at $t=3$ of $T_{\max}=8$ steps for normal sinus beats, and a bit-plane zero-multiplier Stage-2 specialist head. Furthermore, we detail a systematic FPGA timing-closure methodology replacing single-cycle wide arithmetic division, asynchronous resets, and high-fanout flip-flop demultiplexers with distributed LUTRAM banking, a 7-cycle serial divider, and pipelined leaky integrate-and-fire (LIF) execution, achieving positive worst negative slack across 32,477 timing endpoints ($+0.021$\,ns intra-patient; $+0.004$\,ns inter-patient) with 0/220 DSP48E1 slices. Physical on-board AXI Direct Memory Access (DMA) evaluation yields 100\% bit-exact equivalence across all 69,710 tested MIT-BIH heartbeats: on the intra-patient benchmark ($n=20{,}071$), the accelerator achieves 99.04\% accuracy, 92.36\% macro F1 (Normal 99.51\%, SVEB 89.78\%, VEB 98.12\%, Fusion 82.05\%), 5.535\,ms average latency (175.2\,beats/s), 84.38\% spike sparsity, and 59\,mW IP power (1.762\,W total SoC), outperforming the Sensors 2026 QCSNN FPGA baseline across accuracy (+0.02\%), macro F1 (+2.73\%), speed ($2.08\times$), DSP elimination ($0$ vs.\ 220), LUT reduction (46.6\%), flip-flop reduction (68.4\%), BRAM reduction (72.9\%), and accelerator power ($5.59\times$). Under strict subject-disjoint inter-patient testing (DS1$\rightarrow$DS2, $n=49{,}639$), subject-disjoint calibration lifts measured FPGA accuracy to 91.87\% (Normal F1 96.39\%, 4.866\,ms/beat, 198.6\,beats/s), exceeding the basepaper DS2 accuracy (89.31\%) by +2.56\%.}
+
+        \vspace{0.7em}
+        \noindent\textbf{\textit{Index Terms}---}Spiking Neural Networks (SNNs), Spiking Self-Attention (SSA), ECG Arrhythmia Classification, MIT-BIH Database, Field-Programmable Gate Array (FPGA), PYNQ-Z2, Quantization-Aware Training (QAT), Zero-DSP Hardware Accelerator, Dynamic Timestep Control.
+      \end{minipage}
+    \end{center}
+    \vspace{1.2em}
+  \end{@twocolumnfalse}
+]
+
+\section{Introduction}
+
+Cardiovascular arrhythmias remain a leading cause of preventable morbidity and sudden cardiac death worldwide, motivating continuous ambulatory electrocardiogram (ECG) monitoring across clinical telemetry and wearable consumer devices \cite{alkhatib2018,hannun2019}. While clinical guidelines distinguish benign sinus rhythms from hazardous ventricular ectopic beats (VEBs), excessive supraventricular ectopic beats (SVEBs) linked to atrial fibrillation and stroke \cite{binici2010}, and fusion (F) beats, deploying real-time multi-class arrhythmia classifiers directly on battery-constrained edge hardware remains challenging \cite{xiao2023,banjo2026}. Cloud-centric ECG offloading incurs continuous wireless transmission energy, latency jitter, privacy exposure, and diagnostic interruption during network outages, making autonomous on-device inference critical for next-generation ambulatory monitors \cite{banjo2026,choi2024}.
+
+Deep convolutional neural networks (CNNs) and recurrent architectures such as LSTM and CNN-BiLSTM achieve high classification accuracy on standardized benchmarks such as the MIT-BIH Arrhythmia Database \cite{moody2001,goldberger2000,kiranyaz2016,saadatnejad2020,prakash2025}. However, conventional artificial neural networks (ANNs) rely on dense floating-point or multi-bit multiply--accumulate (MAC) pipelines that consume substantial energy and dedicated hardware multipliers when deployed on embedded FPGAs \cite{lu2022,mangaraj2026}. In contrast, Spiking Neural Networks (SNNs) propagate binary $\{0,1\}$ spike events through Leaky Integrate-and-Fire (LIF) neurons, replacing heavy multiplications with sparse event-driven additions \cite{neftci2019,eshraghian2023}. Recent advances in surrogate gradient backpropagation \cite{wu2018,neftci2019} and direct input encoding \cite{rathi2023} have enabled compact SNNs to approach deep CNN accuracy on 1D biomedical signals \cite{yan2021,feng2022,choi2024}.
+
+Despite these advances, prior FPGA and System-on-Chip (SoC) SNN ECG accelerators exhibit four fundamental bottlenecks. First, the state-of-the-art Quantized Cascaded SNN (QCSNN) deployed on PYNQ-Z2 by Banjo and Ghoraani \cite{banjo2026} achieves 99.02\% cascaded accuracy and 89.63\% FPGA macro F1 across 20,071 beats, yet relies on Vitis High-Level Synthesis (HLS) that consumes 100\% of Zynq-7020 DSP48E1 slices (220/220), 67.14\% of Block RAM (\texttt{RAMB18}), 19,580 LUTs, 23,646 flip-flops, 0.33\,W accelerator power, and 11.54\,ms per-beat latency. Second, purely convolutional SNNs with narrow kernels struggle to capture long-range P--QRS--T morphological dependencies across a heartbeat window without inflating parameter counts \cite{islam2023,xing2022}. While Spiking Self-Attention (SSA) architectures such as Spikformer \cite{zhou2023} capture global sequence interactions using binary query--key--value spike tensors, hardware-exact 1D SSA cores with zero DSPs have not yet been demonstrated physically on Zynq-7020. Third, static multi-timestep SNN execution forces regular normal sinus beats ($>80\%$ of clinical recordings) to consume the same compute energy as complex ectopic arrhythmias \cite{banjo2026}. Fourth, cross-patient (inter-patient DS1$\rightarrow$DS2) distribution shifts under AAMI protocols \cite{dechazal2004} often trigger over-prediction of minority classes when synthetic oversampling and aggressive class weighting are applied blindly.
+
+To address these gaps, we design, formally quantize, verify in Register-Transfer Level (RTL) simulation, and physically deploy \textbf{Compact Hardware SSAN V2.3} on the AMD-Xilinx PYNQ-Z2 (Zynq-7020) platform at 100\,MHz. Our primary contributions are summarized as follows:
+
+\begin{enumerate}
+  \item \textbf{Hardware-Exact Compact SSAN Architecture (55,898 Parameters):} We formulate an end-to-end integer-exact hybrid SNN combining a static quantized 1D Conv--BatchNorm--MaxPool front-end, a recurrent binary Conv2D backbone, a multiplier-free 45-bin \textit{popcount}-based Spiking Self-Attention module, and 6 normalized R--R interval features, requiring 14.7\% fewer parameters than the QCSNN baseline (55,898 vs.\ 65,539) \cite{banjo2026}.
+  \item \textbf{Zero-DSP Pure-Verilog RTL with Bit-Plane Readout \& Serial Telemetry:} Replacing DSP multipliers and HLS pragmas with custom Verilog power-of-two (Po2) shift-add arithmetic, distributed LUTRAM spike banking, bit-plane accumulation in the $528\rightarrow 96$ Stage-2 hidden layer, and a 7-cycle serial divider reduces Zynq-7020 utilization to \textbf{0/220 DSPs (0.00\%)}, 19.67\% LUTs, 7.03\% FFs, 18.21\% BRAM, and \textbf{59\,mW} accelerator IP power ($5.59\times$ lower than \cite{banjo2026}).
+  \item \textbf{Dynamic Timestep Controller (DTC) Early Exit:} A dual-neuron spiking Stage-1 gate inspects cumulative spikes at timestep $t=3$ ($T_{\max}=8$), bypassing the remaining five timesteps and the entire Stage-2 MLP on confident normal beats to save 31.6\% (intra) and 41.5\% (inter) timesteps with $>82\%$ spike sparsity.
+  \item \textbf{100\,MHz Post-Route Timing Closure Optimization:} We isolate and resolve critical setup and recovery paths—reducing worst negative slack (WNS) from $-44.795$\,ns to $+0.021$\,ns (Intra) and $+0.004$\,ns (Inter) with zero failing endpoints across 32,477 endpoints.
+  \item \textbf{Bit-Exact Physical PYNQ-Z2 Verification Across 69,710 MIT-BIH Beats:} Physical AXI DMA hardware measurements achieve exact 1:1 confusion matrix parity with integer simulation—reaching \textbf{99.04\% accuracy and 92.36\% macro F1} on Intra-patient ($n=20{,}071$, 5.535\,ms/beat, 175.2\,beats/s) and \textbf{91.87\% accuracy} under subject-disjoint DS1$\rightarrow$DS2 Inter-patient calibration ($n=49{,}639$, 4.866\,ms/beat, 198.6\,beats/s).
+\end{enumerate}
+
+The remainder of this paper is organized as follows. Section~\ref{sec:related} reviews deep learning, SNN, and FPGA ECG accelerators. Section~\ref{sec:dataset} describes MIT-BIH preprocessing, R--R feature engineering, and AAMI evaluation splits. Section~\ref{sec:arch} presents the mathematical formulation, parameter map, and integer-exact inference algorithm of SSAN V2.3. Section~\ref{sec:qat} details quantization-aware training and subject-disjoint inter-patient calibration. Section~\ref{sec:rtl} elaborates the zero-DSP Verilog RTL microarchitecture, AXI4-Stream protocol, and 100\,MHz timing closure. Section~\ref{sec:results} reports bit-exact simulation and physical PYNQ-Z2 experimental comparisons against the basepaper and prior art. Sections~\ref{sec:discussion} and~\ref{sec:conclusion} discuss limitations and conclude the work.
+
+\section{Related Work and Comparative Positioning}
+\label{sec:related}
+
+\subsection{Deep Neural Networks for ECG Classification}
+Automated heartbeat classification on MIT-BIH predominantly follows either patient-specific (intra-patient) adaptation or strict subject-disjoint (inter-patient DS1/DS2) protocols recommended by AAMI standards \cite{dechazal2004,moody2001}. Early patient-specific 1D CNNs by Kiranyaz et al.\ \cite{kiranyaz2016} demonstrated compact per-patient adaptation, while Saadatnejad et al.\ \cite{saadatnejad2020} coupled raw ECG morphology with R--R interval dynamics using dual-LSTM pipelines. Class imbalance—where Normal beats exceed 89\% while SVEB and Fusion classes comprise $<4\%$—motivated Focal Loss formulations \cite{lin2017} alongside hybrid CNN--RNN architectures. More recent deep architectures integrate hierarchical attention and BiLSTM context, such as HARDC (223,109 parameters, 99.01\% intra accuracy) \cite{islam2023} and lightweight CNN-BiLSTM (634,621 parameters, 99.21\% intra accuracy) \cite{prakash2025}. Under strict inter-patient DS1/DS2 evaluation, handcrafted multi-resolution ensembles \cite{mondejar2019} and batch-weighted CNNs \cite{sellami2019} achieve 88.34\%--94.5\% accuracy using FP32 arithmetic. Despite high precision, multi-hundred-kiloparameter FP32 recurrent architectures remain ill-suited for sub-100\,mW edge silicon \cite{xiao2023,gholami2021}.
+
+\subsection{Direct SNN Training and Spiking Self-Attention}
+Two paradigms dominate neuromorphic SNN deployment: ANN-to-SNN conversion and direct spatio-temporal backpropagation (STBP) with surrogate gradients \cite{wu2018,neftci2019,eshraghian2023}. Conversion pipelines often require dozens or hundreds of timesteps, inflating inference latency, whereas direct training with direct input encoding, learnable decay, and threshold optimization (e.g., DIET-SNN \cite{rathi2023}) compresses inference into $4\text{--}10$ timesteps. In biomedical ECG processing, Yan et al.\ \cite{yan2021} and Feng et al.\ \cite{feng2022} applied directly trained convolutional SNNs to MIT-BIH, Choi et al.\ \cite{choi2024} reviewed low-power SNN arrhythmia pipelines, and Xing et al.\ \cite{xing2022} combined SNNs with channel attention mechanisms (SNN+CAM, 435,336 parameters, 98.26\% accuracy). Independently, Zhou et al.\ \cite{zhou2023} introduced \textit{Spikformer}, proving that query--key--value self-attention can operate strictly on binary spike matrices without softmax exponentiation. However, Spikformer targeted multi-megaparameter vision transformers on GPUs; adapting Spiking Self-Attention into a multiplier-free 45-bin 1D temporal attention block quantized to INT8 weights with zero FPGA DSPs forms a central novelty of this work.
+
+\subsection{Edge FPGA and Neuromorphic ECG Accelerators}
+Prior hardware deployments span custom ASICs, ultra-low-power Lattice iCE40 FPGAs, and Zynq-7020/PYNQ-Z2 SoCs (summarized in Table~\ref{tab:related}). Custom 40\,nm CMOS spike-driven processors \cite{chu2022} achieve microwatt power ($0.93\,\mu$W static/active average) but lack post-fabrication reconfigurability. Scrugli et al.\ \cite{scrugli2024} mapped an all-spiking network onto an iCE40 FPGA (98.40\% accuracy, 4.32\,ms, 11.8\,mW), though without self-attention or inter-patient DS1$\rightarrow$DS2 validation. On AMD-Xilinx FPGAs, Lu et al.\ \cite{lu2022} designed an unstructured sparse CNN accelerator for wearable ECG classification, while Mangaraj et al.\ \cite{mangaraj2026} deployed PCGQ-CNN via HLS on PYNQ-Z2 (34,273 parameters, 97.98\% accuracy, 45.1\,ms HLS-estimated latency). Crucially, Banjo and Ghoraani \cite{banjo2026} introduced QCSNN on PYNQ-Z2—combining INT8 quantization \cite{gholami2021}, R--R fusion, and a two-stage early exit—achieving 99.02\% accuracy and 89.63\% FPGA macro F1, but at the cost of 100\% DSP consumption (220/220), 67.14\% BRAM, 11.54\,ms measured latency, and 0.33\,W IP power. Our SSAN V2.3 closes this hardware gap via pure-Verilog zero-DSP Spiking Self-Attention.
+
+\begin{table*}[t]
+\centering
+\caption{Qualitative and Quantitative Positioning Across MIT-BIH Software and Edge-Hardware Literature}
+\label{tab:related}
+\scriptsize
+\begin{tabular}{@{}llllllcc@{}}
+\toprule
+\textbf{Work} & \textbf{Model Family} & \textbf{Protocol} & \textbf{Platform} & \textbf{Precision} & \textbf{Params} & \textbf{Acc. (\%)} & \textbf{Latency / Power} \\
+\midrule
+Kiranyaz et al. (2016) \cite{kiranyaz2016} & 1D CNN & Intra & Software CPU & FP32 & Compact & 99.0 & --- \\
+Islam et al. (2023) \cite{islam2023} & HARDC (RNN+CNN) & Intra & GPU & FP32 & 223,109 & 99.01 & --- \\
+Prakash \& Atef (2025) \cite{prakash2025} & CNN-BiLSTM & Intra & GPU & FP32 & 634,621 & 99.21 & --- \\
+Sellami \& Hwang (2019) \cite{sellami2019} & Batch-Weighted CNN & Inter (DS2) & GPU & FP32 & --- & 88.34 & --- \\
+Xing et al. (2022) \cite{xing2022} & SNN + CAM & Intra & FPGA & Unquantized & 435,336 & 98.26 & 1.37\,ms / 246\,mW \\
+Chu et al. (2022) \cite{chu2022} & Spike-Driven SNN & Intra & 40\,nm ASIC & 6-bit & 0.0126\,MB & 98.22 & --- / 0.93\,$\mu$W \\
+Scrugli et al. (2024) \cite{scrugli2024} & All-Spiking SNN & Intra (70/10/20) & iCE40 FPGA & 8-bit & --- & 98.40 & 4.32\,ms / 11.8\,mW \\
+Mangaraj et al. (2026) \cite{mangaraj2026} & PCGQ-CNN (HLS) & Intra & PYNQ-Z2 & INT8/16 & 34,273 & 97.98 & 45.1\,ms (est.) \\
+Banjo \& Ghoraani (2026) \cite{banjo2026} & QCSNN (HLS) & Intra + DS2 & PYNQ-Z2 FPGA & INT8 & 65,539 & 99.02 & 11.54\,ms / 0.33\,W \\
+\midrule
+\textbf{Proposed SSAN V2.3 (RTL)} & \textbf{Spiking Self-Attn} & \textbf{Intra + DS2} & \textbf{PYNQ-Z2 (0 DSP)} & \textbf{INT8 + Po2} & \textbf{55,898} & \textbf{99.04} & \textbf{5.535\,ms / 0.059\,W} \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\section{Dataset Curation, Preprocessing, and AAMI Protocols}
+\label{sec:dataset}
+
+\subsection{MIT-BIH Arrhythmia Database and AAMI EC57 Mapping}
+All experiments utilize the benchmark MIT-BIH Arrhythmia Database hosted on PhysioNet \cite{moody2001,goldberger2000}, containing 48 half-hour two-channel ambulatory ECG recordings digitized at $f_s = 360$\,Hz with 11-bit resolution over a $\pm 5$\,mV range. Following AAMI EC57 guidelines \cite{dechazal2004,banjo2026}, four paced recordings (102, 104, 107, 217) are excluded, and modified limb lead II (MLII) recordings across the remaining 44 subjects are categorized into four clinically actionable arrhythmia super-classes:
+\begin{itemize}
+  \item \textbf{Normal (N):} Normal sinus, left/right bundle branch block, atrial escape, and nodal escape beats (\texttt{N, L, R, e, j}).
+  \item \textbf{SVEB (S):} Atrial premature, aberrated atrial premature, nodal premature, and supraventricular premature beats (\texttt{A, a, J, S}).
+  \item \textbf{VEB (V):} Premature ventricular contraction and ventricular escape beats (\texttt{V, E}).
+  \item \textbf{Fusion (F):} Fusion of ventricular and normal beats (\texttt{F}).
+\end{itemize}
+Unclassifiable paced/unknown beats (\texttt{Q}) are omitted in accordance with standard four-class comparison against \cite{banjo2026}.
+
+\subsection{Signal Conditioning, R--R Extraction, and Q4.4 Packing}
+Each raw Lead-II recording $s_{\mathrm{raw}}[n]$ undergoes dual-median baseline wander removal using zero-phase morphological smoothing windows of $200$\,ms (72 samples) and $600$\,ms (216 samples), followed by per-record zero-mean unit-variance standardization:
+\begin{equation}
+\tilde{s}[n] = \frac{s_{\mathrm{filt}}[n] - \mu_s}{\sigma_s + 10^{-6}},
+\label{eq:znorm}
+\end{equation}
+where $s_{\mathrm{filt}}[n]$ denotes the baseline-corrected waveform. Centered around each R-peak annotation index $p_i$ \cite{pantompkins1985}, a 180-sample morphology segment ($500$\,ms at 360\,Hz) is extracted:
+\begin{equation}
+\mathbf{x}_{\mathrm{wf}}^{(i)} = \tilde{s}[p_i - 90 : p_i + 89] \in \mathbb{R}^{180}.
+\label{eq:wf_extract}
+\end{equation}
+
+Because morphological features alone struggle to distinguish supraventricular premature contractions from normal beats \cite{dechazal2004,banjo2026}, we augment every beat with six causal and local R--R interval temporal descriptors normalized by the recording's median R--R duration $RR_{\mathrm{med}}$:
+\begin{equation}
+\mathbf{x}_{\mathrm{rr}}^{(i)} =
+\begin{bmatrix}
+RR_{\mathrm{prev}} \\
+RR_{\mathrm{next}} \\
+RR_{\mathrm{prev}} / (RR_{\mathrm{next}} + \epsilon) \\
+RR_{\mathrm{prev}} - RR_{\mathrm{next}} \\
+RR_{\mathrm{local}} \\
+RR_{\mathrm{prev}} / (RR_{\mathrm{local}} + \epsilon)
+\end{bmatrix} \in \mathbb{R}^6,
+\label{eq:rr_feat}
+\end{equation}
+where $RR_{\mathrm{prev}} = (p_i - p_{i-1}) / (f_s RR_{\mathrm{med}})$, $RR_{\mathrm{next}} = (p_{i+1} - p_i) / (f_s RR_{\mathrm{med}})$, $RR_{\mathrm{local}}$ is the local 10-beat R--R average, and $\epsilon = 10^{-4}$.
+
+For hardware transport over 32-bit AXI4-Stream, the concatenated 186-dimensional beat vector $\mathbf{x}^{(i)} = [\mathbf{x}_{\mathrm{wf}}^{(i)}, \mathbf{x}_{\mathrm{rr}}^{(i)}]$ is quantized once on the host/sensor into signed \textbf{Q4.4 fixed-point INT8} format ($\Delta_{\mathrm{in}} = 2^{-4} = 1/16$):
+\begin{equation}
+\hat{x}_m^{(i)} = \mathrm{clip}\!\left(\left\lfloor 16\, x_m^{(i)} \right\rceil,\, -128,\, 127\right) \in \mathbb{Z}, \quad m \in \{0,\dots,185\},
+\label{eq:q44}
+\end{equation}
+and transmitted as 186 sign-extended 32-bit \texttt{INT32} AXI-Stream words (\texttt{s\_axis\_tdata[7:0]} active). Boundary beats at record start/end are zero-padded prior to windowing.
+
+\subsection{Intra-Patient and Subject-Disjoint Inter-Patient Splits}
+To evaluate both personalized clinical adaptation and strict cross-patient generalization without data leakage, two exact benchmark datasets are constructed and checksum-verified against the MIT-BIH records (Table~\ref{tab:dataset}):
+\begin{enumerate}
+  \item \textbf{Intra-Patient Protocol (Primary Benchmark):} Stratified 80/20 partition across all 44 AAMI subjects yielding $80{,}518$ training beats and $20{,}071$ held-out test beats (\texttt{mitbih\_intra\_test.npz}, matching \cite{banjo2026} split proportions with zero \texttt{(record\_id, annotation\_index)} overlap).
+  \item \textbf{Inter-Patient Protocol (DS1$\rightarrow$DS2):} Strictly subject-disjoint split per de Chazal et al.\ \cite{dechazal2004}, training solely on the 22 recordings of DS1 ($50{,}950$ total beats partitioned at patient level into 16 fit subjects and 6 validation subjects) and testing on the 22 unseen patient recordings of DS2 (\texttt{mitbih\_inter\_test.npz}, $49{,}639$ beats).
+\end{enumerate}
+
+\begin{table}[t]
+\centering
+\caption{MIT-BIH Class Distributions Across Intra-Patient and Subject-Disjoint Inter-Patient Benchmarks}
+\label{tab:dataset}
+\scriptsize
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+\textbf{Dataset Split} & \textbf{Normal (N)} & \textbf{SVEB (S)} & \textbf{VEB (V)} & \textbf{Fusion (F)} & \textbf{Total} \\
+\midrule
+Intra Train (80\%) & 72,023 & 2,232 & 5,617 & 646 & 80,518 \\
+Intra Test (20\%, Board) & 17,983 & 544 & 1,388 & 156 & 20,071 \\
+\midrule
+Inter DS1 Fit (16 recs) & 34,656 & 791 & 3,014 & 395 & 38,856 \\
+Inter DS1 Val (6 recs) & 11,152 & 150 & 773 & 19 & 12,094 \\
+Inter DS2 Test (Board) & 44,198 & 1,835 & 3,218 & 388 & 49,639 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Compact Hardware SSAN V2.3 Architecture and Mathematical Formulation}
+\label{sec:arch}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.98\textwidth]{fig_arch_pipeline.pdf}
+  \caption{End-to-end system architecture of Compact Hardware SSAN V2.3 deployed on AMD-Xilinx PYNQ-Z2 (\texttt{xc7z020clg400-1} @ 100\,MHz). A static Q4.4 Conv1+BN+MaxPool front-end feeds a $T_{\max}=8$ recurrent spiking backbone featuring multiplier-free 45-bin \textit{popcount} Spiking Self-Attention (SSA), causal R--R fusion, Stage-1 Dynamic Timestep Controller (DTC) early termination at $t=3$, and a bit-plane zero-multiplier Stage-2 specialist head.}
+  \label{fig:arch}
+\end{figure*}
+
+Figure~\ref{fig:arch} illustrates the complete topology of Compact Hardware SSAN V2.3 (55,898 total learnable parameters). Unlike conventional ANNs or full-precision attention networks, every layer is constrained to exact integer fixed-point arithmetic using signed 8-bit weights ($\mathbf{W} \in [-127, 127]$), 24-bit signed accumulators, and power-of-two (Po2) bit-shift scaling. Table~\ref{tab:layers} breaks down the exact parameter count, folded kernel dimensions, unified ROM word footprint, and execution domain across every architectural module.
+
+\subsection{Static Quantized Conv1D Front-End}
+To amortize multi-bit input multiplications across all $T_{\max}=8$ spiking timesteps, the first 1D convolutional layer (\texttt{Conv1}, $1 \rightarrow 16$ channels, kernel $K=5$, padding $2$) combined with folded BatchNorm parameters $(\tilde{\mathbf{W}}_1, \tilde{\mathbf{b}}_1)$ and stride-2 max pooling executes only \textit{once} per beat prior to the temporal loop \cite{rathi2023}. Given Q4.4 waveform inputs $\hat{\mathbf{x}}_{\mathrm{wf}} \in \mathbb{Z}^{180}$, the integer pre-activation map $\mathbf{C}_1 \in \mathbb{Z}^{16 \times 90}$ is computed as:
+\begin{align}
+A_1[c, \ell] &= \sum_{k=0}^{4} \hat{x}_{\mathrm{wf}}[\ell + k - 2]\, \tilde{W}_1[c, k], \label{eq:conv1_mac}\\
+Z_1[c, \ell] &= \left( A_1[c, \ell] \ll s_{c1} \right) \gg 4 + \tilde{b}_1[c], \label{eq:conv1_shift}\\
+C_1[c, p] &= \max\big(Z_1[c, 2p],\, Z_1[c, 2p+1]\big), \quad p \in \{0,\dots,89\}, \label{eq:conv1_mp}
+\end{align}
+where $s_{c1} \in \mathbb{Z}_{\ge 0}$ is the layer's hardware shift exponent and $\gg 4$ aligns the $\Delta_{\mathrm{in}} = 2^{-4}$ input scale with the $\Delta_w = 2^{-8}$ membrane scale (\texttt{target\_scale = 256}). Storing $\mathbf{C}_1$ inside a $1440 \times 24$-bit Block RAM avoids redundant Q4.4 MACs across timesteps $t=0,\dots,7$, eliminating $7\times$ front-end arithmetic work.
+
+\subsection{Hardware Po2 Leaky Integrate-and-Fire Dynamics}
+All spiking layers employ an identical integer LIF kernel using hardware-friendly dyadic leak $\beta = 7/8 = 1 - 2^{-3}$ and fixed integer firing threshold $V_{\mathrm{th}} = 256$ ($\Delta_v = 2^{-8}$). For timestep $t \in \{0,\dots,T_{\max}-1\}$ and synaptic input current $I[t] \in \mathbb{Z}$:
+\begin{align}
+U[t] &= M[t-1] - (M[t-1] \gg 3) + I[t], \label{eq:lif_mem}\\
+S[t] &= \Theta\!\left(U[t] - V_{\mathrm{th}}\right) =
+\begin{cases}
+1, & U[t] \ge 256,\\
+0, & \text{otherwise},
+\end{cases} \label{eq:lif_spk}\\
+M[t] &= U[t] - S[t]\, V_{\mathrm{th}}, \label{eq:lif_reset}
+\end{align}
+where $M[-1]=0$ and soft reset by subtraction preserves residual membrane charge. In RTL, $(M \gg 3)$ maps exclusively to wire bit-slicing with sign extension, requiring zero multipliers and zero barrel shifters. During backpropagation through time, the non-differentiable Heaviside step $\Theta(\cdot)$ is replaced by a piecewise-linear triangular surrogate gradient of width $a = 1.0$ \cite{neftci2019,wu2018}:
+\begin{equation}
+\frac{\partial S[t]}{\partial U[t]} \approx \max\!\left(0,\, 1 - \frac{|U[t] - V_{\mathrm{th}}|}{V_{\mathrm{th}}}\right).
+\label{eq:surrogate}
+\end{equation}
+
+Applying (\ref{eq:lif_mem})--(\ref{eq:lif_reset}) to $\mathbf{C}_1$ yields the first spike tensor $\mathbf{S}_1[t] \in \{0,1\}^{16 \times 90}$.
+
+\begin{table*}[t]
+\centering
+\caption{Layer-by-Layer Architecture, Learnable Parameters, ROM Storage Allocation, and Execution Domain of SSAN V2.3}
+\label{tab:layers}
+\scriptsize
+\begin{tabular}{@{}lllrrrr@{}}
+\toprule
+\textbf{Module / Layer} & \textbf{Tensor Shape (In $\rightarrow$ Out)} & \textbf{Arithmetic Kernel} & \textbf{Params} & \textbf{ROM Base} & \textbf{ROM Words} & \textbf{Schedule} \\
+\midrule
+\texttt{c1 + bn1 + mp1} & $1\times 180 \rightarrow 16\times 90$ & Static INT8$\times$INT8 LUT mul + MP2 & 128 & Header & --- & Static ($1\times$) \\
+\texttt{c2 + bn2 + mp2} & $16\times 90 \rightarrow 24\times 45$ & Binary spike mux--add + MP2 + LIF2 & 1,224 & \texttt{0} & 144 & $t \in [0, T_{\mathrm{exec}})$ \\
+\texttt{q\_conv + q\_bn + lif\_q} & $24\times 45 \rightarrow 16\times 45$ & $1\times 1$ binary spike mux--add + LIF & 432 & \texttt{144} & 48 & $t \in [0, T_{\mathrm{exec}})$ \\
+\texttt{k\_conv + k\_bn + lif\_k} & $24\times 45 \rightarrow 16\times 45$ & $1\times 1$ binary spike mux--add + LIF & 432 & \texttt{192} & 48 & $t \in [0, T_{\mathrm{exec}})$ \\
+\texttt{v\_conv + v\_bn + lif\_v} & $24\times 45 \rightarrow 24\times 45$ & $1\times 1$ binary spike mux--add + LIF & 648 & \texttt{240} & 72 & $t \in [0, T_{\mathrm{exec}})$ \\
+\texttt{ssa\_popcnt + mp\_ssa + lif\_ssa} & $(16,16,24)\times 45 \rightarrow 24\times 22$ & 16-bit AND-\textit{popcnt} + conditional add & --- & Header & --- & $t \in [0, T_{\mathrm{exec}})$ \\
+\texttt{s1\_spk + s1\_rr + s1\_lif} & $528\oplus 6 \rightarrow 2$ & Binary spike mux--add + R--R + DTC & 1,070 & \texttt{312} & 528 & $t \in [0, T_{\mathrm{exec}})$ \\
+\texttt{s2\_l1\_spk + s2\_bn + drop} & $528 \rightarrow 96$ & 4-bit-plane mux--add + ReLU-UINT8 & 50,976 & \texttt{840} & 6,336 & Stage-2 only \\
+\texttt{s2\_l1\_rr} & $6 \rightarrow 96$ & Static Q4.4 R--R LUT mul + LUTRAM & 576 & \texttt{7,272} & 72 & Static ($1\times$) \\
+\texttt{s2\_l2} & $96 \rightarrow 4$ & Sparse UINT8$\times$INT8 LUT mul + argmax & 388 & \texttt{7,176} & 96 & Stage-2 only \\
+\midrule
+\textbf{Total Compact SSAN V2.3} & \textbf{186-dim Input $\rightarrow$ 4 Classes} & \textbf{0 DSP48E1, 100\% Integer Fixed-Point} & \textbf{55,898} & \textbf{0--7,343} & \textbf{7,344 / 8,192} & \textbf{DTC ($3$ or $8$)} \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Multiplier-Free Conv2D and 45-Bin Spiking Self-Attention}
+Because $\mathbf{S}_1[t]$ is strictly binary, the second convolutional layer (\texttt{Conv2}, $16 \rightarrow 24$ channels, kernel $K=3$, padding $1$) plus max-pooling ($90 \rightarrow 45$ bins) collapses into gated integer additions without hardware multipliers:
+\begin{equation}
+Z_2[c,\ell,t] = \left(\sum_{k=0}^{2}\sum_{c'=0}^{15} S_1[c',\ell+k-1,t]\, \tilde{W}_2[c,c',k]\right) \ll s_{c2} + \tilde{b}_2[c],
+\label{eq:conv2_bin}
+\end{equation}
+followed by stride-2 max-pooling and LIF firing to produce $\mathbf{S}_2[t] \in \{0,1\}^{24 \times 45}$.
+
+Standard Transformer attention scales quadratically with floating-point $\mathrm{softmax}(\mathbf{Q}\mathbf{K}^{\top}/\sqrt{d})\mathbf{V}$. Following Spikformer \cite{zhou2023} while enforcing strict zero-DSP integer arithmetic at full 45-bin resolution, pointwise $1 \times 1$ binary convolutions project $\mathbf{S}_2[t]$ into spiking Query ($\mathbf{Q}[t] \in \{0,1\}^{16 \times 45}$), Key ($\mathbf{K}[t] \in \{0,1\}^{16 \times 45}$), and Value ($\mathbf{V}[t] \in \{0,1\}^{24 \times 45}$) tensors via (\ref{eq:lif_mem})--(\ref{eq:lif_reset}). At each bin $i \in \{0,\dots,44\}$, the pairwise attention score $\alpha_{i,j}[t] \in \{0,\dots,16\}$ between query position $i$ and key position $j$ equals the exact 16-bit \textit{bitwise AND popcount}:
+\begin{equation}
+\alpha_{i,j}[t] = \sum_{d=0}^{15} \big(Q[d,i,t] \land K[d,j,t]\big) = \mathrm{popcnt}_{16}\!\left(\mathbf{q}_i[t] \mathbin{\&} \mathbf{k}_j[t]\right).
+\label{eq:ssa_popcnt}
+\end{equation}
+Because $\mathbf{V}$ is binary, aggregating attended values across $j=0,\dots,44$ requires only conditional integer addition:
+\begin{equation}
+\mathrm{AV}[c, i, t] = \sum_{j=0}^{44} \mathbf{1}\!\big[V[c,j,t]=1\big]\, \alpha_{i,j}[t].
+\label{eq:ssa_av}
+\end{equation}
+Notice that the $1/16$ query--key normalization cancels directly against the $4\times$ SSA scale (\texttt{av << 2} matching $1/16 \times 64$, since $V_{\mathrm{th}}=256$). Adding residual skip spikes $\mathbf{S}_2[t]$ ($0.5 \equiv \ll 7$ in $\Delta_v=2^{-8}$) and quantized bias $\tilde{b}_{\mathrm{ssa}}[c]$, then max-pooling across adjacent bins ($45 \rightarrow 22$), yields:
+\begin{equation}
+I_{\mathrm{ssa}}[c, p, t] = \max_{m \in \{0,1\}} \Big( (S_2[c, 2p+m, t] \ll 7) + (\mathrm{AV}[c, 2p+m, t] \ll 2) + \tilde{b}_{\mathrm{ssa}}[c] \Big).
+\label{eq:ssa_cur}
+\end{equation}
+Passing $I_{\mathrm{ssa}}[t]$ through \texttt{LIF\_SSA} outputs $\mathbf{S}_{\mathrm{ssa}}[t] \in \{0,1\}^{24 \times 22}$, flattened into $\mathbf{f}[t] \in \{0,1\}^{528}$ and accumulated over time:
+\begin{equation}
+\mathbf{F}_{\mathrm{sum}}[t] = \sum_{\tau=0}^{t} \mathbf{f}[\tau] \in \{0,\dots,T_{\max}\}^{528}.
+\label{eq:fsum}
+\end{equation}
+
+\subsection{Dynamic Timestep Controller (DTC) Early Exit}
+Stage-1 acts as a lightweight binary normal-vs.-arrhythmia gating head fusing the 528 binary spikes $\mathbf{f}[t]$ with the static Q4.4 R--R projection $\mathbf{r}_1$:
+\begin{align}
+\mathbf{r}_1 &= \left((\hat{\mathbf{x}}_{\mathrm{rr}}\, \tilde{\mathbf{W}}_{1,\mathrm{rr}}^{\top}) \ll s_{1,\mathrm{rr}}\right) \gg 4, \label{eq:s1_rr}\\
+I_1[t] &= \left(\mathbf{f}[t]\, \tilde{\mathbf{W}}_{1,\mathrm{spk}}^{\top}\right) \ll s_{1,\mathrm{spk}} + \tilde{\mathbf{b}}_1 + \mathbf{r}_1, \label{eq:s1_cur}
+\end{align}
+driving 2 LIF neurons (\texttt{Normal} channel 0, \texttt{Abnormal} channel 1) whose spikes accumulate into $\mathbf{A}_1[t] = \sum_{\tau=0}^{t} \mathbf{s}_1[\tau] \in \mathbb{Z}_{\ge 0}^2$. At the deterministic inspection checkpoint $t = \tau_{\mathrm{exit}} = 2$ (3 completed timesteps), the DTC checks:
+\begin{equation}
+\mathrm{EarlyExit} \iff \big(A_{1,0}[2] \ge \theta_{\mathrm{DTC}}\big) \land \big(A_{1,1}[2] = 0\big),
+\label{eq:dtc}
+\end{equation}
+with $\theta_{\mathrm{DTC}} = 2$. When (\ref{eq:dtc}) holds, hardware execution immediately classifies the beat as \textbf{Normal ($\hat{y}=0$)}, skips timesteps $t \in \{3,\dots,7\}$ and the entire Stage-2 MLP, saving $62.5\%$ of backbone cycles on that heartbeat.
+
+\subsection{Bit-Plane Zero-Multiplier Stage-2 Specialist Head}
+When a beat exhibits morphological irregularity or ectopic R--R timing such that (\ref{eq:dtc}) fails, execution continues through $t = T_{\max}-1 = 7$. The 528 cumulative spike counts $F_{\mathrm{sum}}[i] \in \{0,\dots,8\}$ fit strictly in 4 unsigned bits:
+\begin{equation}
+F_{\mathrm{sum}}[i] = \sum_{b=0}^{3} 2^b\, F_{\mathrm{sum}}^{(b)}[i], \quad F_{\mathrm{sum}}^{(b)}[i] \in \{0,1\}.
+\label{eq:bitplane}
+\end{equation}
+Exploiting (\ref{eq:bitplane}), the large $528 \rightarrow 96$ dense matrix product of Stage-2 Layer 1 ($50{,}688$ weights—$90.7\%$ of all model parameters) is evaluated using \textbf{zero multipliers} over 4 bit-planes:
+\begin{equation}
+\mathbf{H}_{\mathrm{pre}} = \left[ \left( \sum_{b=0}^{3} \left(\mathbf{F}_{\mathrm{sum}}^{(b)}\, \tilde{\mathbf{W}}_{2,1}^{\top}\right) \ll b \right) \ll s_{2,1} + \tilde{\mathbf{b}}_{2,1} + \mathbf{r}_2 \right] \gg 4,
+\label{eq:s2_l1}
+\end{equation}
+where $\mathbf{r}_2 = ((\hat{\mathbf{x}}_{\mathrm{rr}} \tilde{\mathbf{W}}_{2,\mathrm{rr}}^{\top}) \ll s_{2,\mathrm{rr}}) \gg 4$. Notice how (\ref{eq:bitplane}) and (\ref{eq:s2_l1}) convert a $528 \times 96$ signed integer matrix multiplication into binary accumulation across four sparse bit-planes $b \in \{0,1,2,3\}$, reading 8 parallel INT8 weights per cycle from \texttt{weight\_rom} ($12$ channel groups per input index). Clamping (\ref{eq:s2_l1}) directly implements quantized \texttt{ReLU-UINT8}:
+\begin{equation}
+\mathbf{h}_{\mathrm{u8}} = \mathrm{clip}\!\big(\mathbf{H}_{\mathrm{pre}},\, 0,\, 255\big) \in \{0,\dots,255\}^{96}.
+\label{eq:relu_u8}
+\end{equation}
+Finally, Stage-2 Layer 2 ($96 \rightarrow 4$) maps the sparse $\mathbf{h}_{\mathrm{u8}}$ activations to 4-class logits, gating out zero-valued activations in RTL:
+\begin{equation}
+\mathbf{z} = \left((\mathbf{h}_{\mathrm{u8}}\, \tilde{\mathbf{W}}_{2,2}^{\top}) \ll s_{2,2}\right) \gg 4 + \tilde{\mathbf{b}}_{2,2}, \qquad \hat{y} = \arg\max_{c \in \{0,1,2,3\}} z_c.
+\label{eq:s2_l2}
+\end{equation}
+
+\subsection{Fixed-Point Bit-Width Selection and Overflow-Freedom Bounds}
+Every accumulator in SSAN V2.3 is provisioned at 24-bit signed two's-complement precision ($\mathcal{R}_{24} = [-8{,}388{,}608,\, 8{,}388{,}607]$) while input waveforms and weights remain strictly 8-bit signed ($\in [-128,127]$) and hidden Stage-2 activations are 8-bit unsigned ($\in [0,255]$). Under zero-DSP synthesis (\texttt{(* use\_dsp = "no" *)}), only three compact LUT-based multipliers exist across the entire design: static waveform convolution (\texttt{mul\_s8\_s8}: $8\times 8\rightarrow 16$-bit sign-extended to 24 bits), R--R temporal projection (\texttt{mul\_s8\_s8}), and sparse Stage-2 output logits (\texttt{mul\_u8\_s8}: zero-extended 9-bit $\times$ 8-bit $\rightarrow 17$-bit sign-extended to 24 bits). For any layer $\ell$, worst-case pre-shift accumulation magnitudes $|A_{\ell}|_{\max}$ satisfy strict overflow-free bounds inside $\mathcal{R}_{24}$:
+\begin{align}
+|A_{\mathrm{Conv1}}|_{\max} &\le K_1 \cdot \max|\hat{x}|\cdot \max|\tilde{W}_1| = 5 \cdot 128 \cdot 127 = 81{,}280, \label{eq:bnd_c1}\\
+|A_{\mathrm{Conv2}}|_{\max} &\le C_1 K_2 \cdot \max|\tilde{W}_2| = 16 \cdot 3 \cdot 127 = 6{,}096, \label{eq:bnd_c2}\\
+|A_{\mathrm{S2,L1}}|_{\max} &\le T_{\max}\cdot D_{\mathrm{in}}\cdot \max|\tilde{W}_{2,1}| = 8 \cdot 528 \cdot 127 = 536{,}448, \label{eq:bnd_s2l1}\\
+|A_{\mathrm{S2,L2}}|_{\max} &\le D_h \cdot \max|h_{\mathrm{u8}}|\cdot \max|\tilde{W}_{2,2}| = 96 \cdot 255 \cdot 127 = 3{,}108{,}960. \label{eq:bnd_s2l2}
+\end{align}
+Even under adversarial all-maximum inputs and weights, $|A_{\mathrm{S2,L2}}|_{\max} = 3{,}108{,}960 < 2^{22} < 2^{23}-1$, proving deterministic wrap-around immunity across all layers without runtime saturation guards inside inner MAC loops. Meanwhile, in SSA (\ref{eq:ssa_popcnt})--(\ref{eq:ssa_av}), since $\alpha_{i,j}[t] \le 16$ across $45$ query--key bins, $|\mathrm{AV}[c,i,t]| \le 45 \times 16 = 720$, requiring fewer than 10 unsigned bits before bit-shifting.
+
+\subsection{Closed-Form Neuron Evaluations, SOPs, and Sparsity Telemetry}
+During each recurrent timestep $t$, the hardware updates exactly $N_{\mathrm{step}}$ LIF neurons across the seven spiking layers:
+\begin{equation}
+N_{\mathrm{step}} = \underbrace{1440}_{\mathrm{LIF1}} + \underbrace{1080}_{\mathrm{LIF2}} + \underbrace{720}_{\mathrm{Q}} + \underbrace{720}_{\mathrm{K}} + \underbrace{1080}_{\mathrm{V}} + \underbrace{528}_{\mathrm{SSA}} + \underbrace{2}_{\mathrm{S1}} = 5{,}570,
+\label{eq:nstep}
+\end{equation}
+yielding $N_{\mathrm{eval}} = 3 \times 5{,}570 = 16{,}710$ evaluations on early-exit beats and $N_{\mathrm{eval}} = 8 \times 5{,}570 = 44{,}560$ evaluations on full-depth beats. Concurrently, active firing counts $N_{\mathrm{spk}}$ and dynamic Synaptic Operations (SOPs) are tracked cycle-by-cycle:
+\begin{align}
+\mathrm{SOPs} &= \sum_{t=0}^{T_{\mathrm{exec}}-1} \Big(72\, \|\mathbf{S}_1[t]\|_1 + 56\, \|\mathbf{S}_2[t]\|_1 + 98\, \|\mathbf{S}_{\mathrm{ssa}}[t]\|_1\Big) + 4\, \|\mathbf{h}_{\mathrm{u8}}\|_0, \label{eq:sops}\\
+\mathrm{Sparsity}\,(\%) &= 100 - \left\lfloor \frac{100\, N_{\mathrm{spk}}}{N_{\mathrm{eval}}} \right\rfloor, \label{eq:sparsity}
+\end{align}
+where fan-out weights $(72, 56, 98, 4)$ correspond exactly to Conv2 ($3\times 24$), QKV ($16+16+24$), Stage-1 plus Stage-2 L1 ($2+96$), and Stage-2 L2 ($4$) outgoing synapses. Algorithm~\ref{alg:int_inf} summarizes the full bit-exact inference sequence.
+
+\begin{hwalgorithm}{Bit-Exact Integer Inference in SSAN V2.3}{alg:int_inf}
+\textbf{Input:} $\hat{\mathbf{x}} \in [-128,127]^{186}$ (Q4.4 waveform + 6 RR), folded INT8 parameters.\\
+\textbf{Output:} Predicted class $\hat{y} \in \{0..3\}$, exit $T_{\mathrm{exec}} \in \{3,8\}$, $\mathrm{Sparsity}$, $\mathrm{SOPs}$.
+\begin{enumerate}
+  \setlength\itemsep{1pt}
+  \item Compute static Conv1+MP2 map $\mathbf{C}_1 \in \mathbb{Z}^{16 \times 90}$ via (\ref{eq:conv1_mac})--(\ref{eq:conv1_mp}); compute static RR projections $\mathbf{r}_1, \mathbf{r}_2$.
+  \item Zero membrane BRAMs ($\mathbf{M}_1, \mathbf{M}_2, \mathbf{M}_Q, \mathbf{M}_K, \mathbf{M}_V, \mathbf{M}_{\mathrm{ssa}}, \mathbf{M}_{s1}$) and $\mathbf{F}_{\mathrm{sum}}$.
+  \item \textbf{for} $t = 0$ \textbf{to} $T_{\max}-1$ ($T_{\max}=8$) \textbf{do}
+  \item \quad Update \texttt{LIF1} on $\mathbf{C}_1 \rightarrow \mathbf{S}_1[t]$; binary \texttt{Conv2} + MP2 + \texttt{LIF2} $\rightarrow \mathbf{S}_2[t]$.
+  \item \quad Compute binary projections $\mathbf{Q}[t], \mathbf{K}[t], \mathbf{V}[t]$ via \texttt{LIF\_Q/K/V}.
+  \item \quad Compute 45-bin \textit{popcount} attention $\alpha_{i,j}[t]$ (\ref{eq:ssa_popcnt}), conditional sum (\ref{eq:ssa_av}), MP2 (\ref{eq:ssa_cur}), and \texttt{LIF\_SSA} $\rightarrow \mathbf{S}_{\mathrm{ssa}}[t]$.
+  \item \quad Accumulate $\mathbf{F}_{\mathrm{sum}} \leftarrow \mathbf{F}_{\mathrm{sum}} + \mathrm{vec}(\mathbf{S}_{\mathrm{ssa}}[t])$; update \texttt{SOPs}, $N_{\mathrm{spk}}$, $N_{\mathrm{eval}}$.
+  \item \quad Update Stage-1 \texttt{LIF} (\ref{eq:s1_cur}) $\rightarrow \mathbf{A}_1[t]$.
+  \item \quad \textbf{if} $t = 2$ \textbf{and} $A_{1,0}[2] \ge 2$ \textbf{and} $A_{1,1}[2] = 0$ \textbf{then return} $\hat{y}=0$, $T_{\mathrm{exec}}=3$.
+  \item \textbf{end for}
+  \item Evaluate 4-bit-plane Stage-2 L1 (\ref{eq:s2_l1})--(\ref{eq:relu_u8}) $\rightarrow \mathbf{h}_{\mathrm{u8}} \in [0,255]^{96}$.
+  \item Evaluate Stage-2 L2 (\ref{eq:s2_l2}) $\rightarrow \hat{y} = \arg\max_c z_c$, $T_{\mathrm{exec}}=8$; compute $\mathrm{Sparsity}$ (\ref{eq:sparsity}).
+\end{enumerate}
+\end{hwalgorithm}
+
+\section{Quantization-Aware Training and Cross-Patient Calibration}
+\label{sec:qat}
+
+\subsection{BatchNorm Folding and Po2 Shift Quantization}
+To preserve exact floating-point-to-hardware correspondence without runtime division, each BatchNorm1D layer $(\gamma, \beta_{\mathrm{bn}}, \mu, \sigma^2, \epsilon)$ is algebraically folded into its preceding linear/convolutional kernel prior to integer export \cite{gholami2021,banjo2026}:
+\begin{equation}
+\mathbf{W}_{\mathrm{fold}} = \mathbf{W} \cdot \frac{\gamma}{\sqrt{\sigma^2 + \epsilon}}, \qquad
+\mathbf{b}_{\mathrm{fold}} = (\mathbf{b} - \mu) \frac{\gamma}{\sqrt{\sigma^2 + \epsilon}} + \beta_{\mathrm{bn}}.
+\label{eq:bn_fold}
+\end{equation}
+Every layer's folded weights are quantized with a unified $\Delta_w = 2^{-8}$ resolution target (\texttt{target\_scale = 256.0}) using dynamic Po2 shift $s \in \{0,\dots,12\}$ chosen as the smallest integer ensuring $\max|\mathbf{W}_{\mathrm{fold}}|\cdot 256 / 2^s \le 127$:
+\begin{equation}
+\tilde{\mathbf{W}} = \mathrm{clip}\!\left(\left\lfloor \mathbf{W}_{\mathrm{fold}} \cdot \frac{256}{2^s} \right\rceil,\, -127,\, 127\right), \qquad \tilde{\mathbf{b}} = \left\lfloor 256\,\mathbf{b}_{\mathrm{fold}} \right\rceil.
+\label{eq:po2_quant}
+\end{equation}
+Uniform \texttt{target\_scale = 256} is essential for small-magnitude R--R weights ($6\rightarrow 2$ and $6\rightarrow 96$): coarser scaling collapses R--R kernels into $\pm 1$ signs, degrading supraventricular precision. Furthermore, locking bit-shift scaling exclusively to powers of two eliminates floating-point rescaling multipliers during inference while remaining fully reversible during straight-through gradient updates.
+
+\subsection{STE QAT Schedule and Dual-Head Loss}
+Models are trained in PyTorch using AdamW, CosineAnnealingLR, and a two-phase Quantization-Aware Training (QAT) curriculum where Straight-Through Estimator (STE) fake INT8 weight quantization (\texttt{ste\_int8\_dynamic}) and fake ReLU-UINT8 activation quantization (\texttt{ste\_relu\_uint8}, $\Delta_a = 2^{-4}$) activate during the second half of initial training and subsequent 6-epoch low-learning-rate QAT fine-tuning:
+\begin{equation}
+\mathcal{L}_{\mathrm{total}} = \lambda_1\, \mathcal{L}_{\mathrm{CE}}(\mathbf{A}_1,\, y_{\mathrm{bin}};\, \mathbf{w}_{s1}) + \lambda_2\, \mathcal{L}_{\mathrm{CE}}(\mathbf{z},\, y;\, \mathbf{w}_{s2}),
+\label{eq:loss}
+\end{equation}
+where $\lambda_1=0.7$, $\lambda_2=1.5$, $y_{\mathrm{bin}} = \mathbf{1}[y \neq 0]$, and $\mathbf{w}_{s1}, \mathbf{w}_{s2}$ denote inverse class-frequency weighting tuned independently for Intra-patient (\texttt{[1.0, 1.6, 1.4, 2.2]}) and Inter-patient protocols. Stage-2 L1 incorporates stochastic dropout ($p=0.20$) during float/QAT training prior to integer export to curb co-adaptation on the 528-dimensional spike summary.
+
+\subsection{Subject-Disjoint Inter-Patient Calibration (DS1$\rightarrow$DS2)}
+During initial Inter-patient training (DS1$\rightarrow$DS2), two widely used heuristics—random beat-level 90/10 validation within DS1 and synthetic SMOTE oversampling (3,500 synthetic samples per minority class) combined with heavy \texttt{[1.0, 1.8, 1.3, 2.2]} class weights—caused severe overfitting to DS1 patient morphologies. Despite achieving 98.76\% intra-DS1 validation accuracy, that uncalibrated checkpoint suffered false-positive alarms on unseen DS2 normal beats (2,520 false SVEBs and 1,777 false Fusions), limiting unseen DS2 test accuracy to \textbf{83.96\%} (macro F1 44.03\%).
+
+To eliminate patient-identity leakage and synthetic prior distortion, we introduced a \textbf{subject-disjoint DS1 QAT calibration phase}: holding out 6 complete DS1 patients ($\{101, 108, 114, 119, 201, 205\}$, 12,094 unseen beats) strictly for checkpoint selection, disabling synthetic SMOTE (\texttt{smote\_target = 0}), softening loss weights to \texttt{[1.0, 1.25, 1.15, 1.1]} with label smoothing ($\alpha=0.03$), and applying morphology-preserving augmentations (random circular shift $\pm 2$ samples, gain jitter $0.88\text{--}1.12$, baseline offset $\pm 0.10$, and $\sigma=0.05$ additive Gaussian noise). Table~\ref{tab:ablation_ds2} quantifies how replacing leakage-prone SMOTE+random validation with strict subject-disjoint calibration improves unseen DS2 accuracy by \textbf{+7.91 percentage points} (83.96\% $\rightarrow$ 91.87\%) without touching DS2 data during training or selection.
+
+\begin{table}[t]
+\centering
+\caption{Inter-Patient (DS1$\rightarrow$DS2) Calibration Ablation on Unseen Test Subjects ($n=49{,}639$)}
+\label{tab:ablation_ds2}
+\scriptsize
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+\textbf{DS1 Training Strategy} & \textbf{DS2 Acc. (\%)} & \textbf{Macro F1} & \textbf{N F1 (\%)} & \textbf{False Alarms (N$\rightarrow$S/F)} \\
+\midrule
+SMOTE + Random-DS1 Val & 83.96 & 44.03 & 91.21 & 2,520 / 1,777 \\
+Subject-Disjoint QAT Calib. & \textbf{91.87} & \textbf{45.69} & \textbf{96.39} & \textbf{382 / 607} \\
+\midrule
+\textbf{Calibration Gain ($\Delta$)} & \textbf{+7.91\%} & \textbf{+1.66\%} & \textbf{+5.18\%} & \textbf{$-84.8\%$ / $-65.8\%$} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Zero-DSP Verilog RTL and 100\,MHz Timing Closure}
+\label{sec:rtl}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.98\textwidth]{fig_fsm_microarch.pdf}
+  \caption{Twenty-state pure-Verilog hardware FSM (\texttt{ssan\_accelerator\_v23.v}) and iterative timing closure progression at 100\,MHz (\texttt{clk\_fpga\_0}, 10.000\,ns period) on Zynq-7020, reducing worst negative slack from $-44.795$\,ns to $+0.021$\,ns (Intra) and $+0.004$\,ns (Inter) with 0 failing endpoints.}
+  \label{fig:fsm}
+\end{figure*}
+
+\subsection{AXI4-Stream SoC Integration and Unified 64-Bit Weight ROM}
+The complete hardware design (\texttt{ssan\_accelerator\_top}, 1,165 lines of pure Verilog-2001 HDL annotated with \texttt{(* use\_dsp = "no" *)}) interfaces with the Zynq-7020 Processing System (\texttt{processing\_system7\_0} @ 100\,MHz) through an AXI DMA (\texttt{axi\_dma\_0}, 32-bit MM2S and S2MM channels, Scatter/Gather disabled) and AXI SmartConnect (\texttt{axi\_smc} connected to \texttt{S\_AXI\_HP0}). No Xilinx HLS IP cores or Integrated Logic Analyzers (ILA) are instantiated. Table~\ref{tab:axi_proto} specifies the exact memory-mapped Zynq address layout, 186-word input frame, and 32-bit telemetry output word (\texttt{m\_axis\_tdata[31:0]}).
+
+All INT8 weights across Conv2, Q, K, V, Stage-1, Stage-2 L1, Stage-2 L2, and Stage-2 R--R projections are packed little-endian (8 weights per 64-bit word) into a single $8192 \times 64$-bit unified Block RAM (\texttt{weight\_rom}, initialized via \texttt{\$readmemh("ssan\_weights\_64.hex")}), reading up to 8 output channels simultaneously in a single clock cycle. Static Conv1+MaxPool maps ($1440 \times 24$-bit) and backbone LIF membrane potentials ($5568 \times 24$-bit) reside in dual Block RAMs (\texttt{c1\_map} and \texttt{mem\_buf}), while total BRAM consumption across the full SoC (including DMA FIFOs) requires only \textbf{25.5 / 140 tiles} (\texttt{25 RAMB36 + 1 RAMB18 = 51 RAMB18} equivalents, 18.21\%).
+
+\begin{table}[t]
+\centering
+\caption{Zynq-7020 SoC Address Map, AXI4-Stream Input Frame, and 32-bit Output Telemetry Bitfield}
+\label{tab:axi_proto}
+\scriptsize
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Interface / Field} & \textbf{Address / Range} & \textbf{Specification} \\
+\midrule
+\texttt{axi\_dma\_0} Control & \texttt{0x4040\_0000 [64K]} & Zynq GP0 AXI-Lite CSR (SG=0) \\
+PS7 DDR3 \texttt{S\_AXI\_HP0} & \texttt{0x0000\_0000 [512M]} & Coherent DMA beat buffer \\
+MM2S Packet Words \texttt{0..179} & \texttt{s\_axis\_tdata[7:0]} & Q4.4 signed ECG waveform \\
+MM2S Packet Words \texttt{180..185} & \texttt{s\_axis\_tdata[7:0]} & Q4.4 signed 6 R--R features \\
+\midrule
+S2MM Out \texttt{[1:0]} & \texttt{final\_class\_id} & 0:N, 1:S, 2:V, 3:F \\
+S2MM Out \texttt{[3:2]} & \texttt{stage1\_pred} & DTC gate prediction at exit \\
+S2MM Out \texttt{[7:4]} & \texttt{timesteps\_exec} & Executed steps ($3$ or $8$) \\
+S2MM Out \texttt{[15:8]} & \texttt{sparsity\_pct} & $100 - \lfloor 100 N_{\mathrm{spk}} / N_{\mathrm{eval}} \rfloor$ \\
+S2MM Out \texttt{[31:16]} & \texttt{total\_sops} & Active SOPs (saturated at \texttt{0xFFFF}) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Memory Partitioning via Distributed LUTRAM Banking}
+Early synthesis of 2D register arrays (such as \texttt{spk1[0:89][15:0]}, \texttt{spk\_ssa\_sum[0:527][3:0]}, and \texttt{s2\_rr\_cur[0:95][23:0]}) inferred 19,509 discrete flip-flops with massive multiplexer trees ($528:1$ and $96:1$) and a 1,459-load fanout on \texttt{tmp\_fire}. By refactoring these arrays into \textbf{Distributed LUTRAM banks} (\texttt{(* ram\_style = "distributed" *)}):
+\begin{itemize}
+  \item \texttt{spk1} is indexed bit-wise via concatenation $(\mathrm{pos}[6:0],\, \mathrm{ch}[3:0])$ as a $1440 \times 1$-bit LUTRAM;
+  \item \texttt{spk2}, \texttt{sq}, \texttt{sk}, and \texttt{sv} are grouped into byte-wide 45-deep LUTRAM banks (\texttt{spk2\_b0..2}, \texttt{sq\_b0..1}, \texttt{sk\_b0..1}, \texttt{sv\_b0..2}), enabling 16-bit parallel \texttt{sq \& sk} reads in a single cycle for \texttt{popcnt16};
+  \item \texttt{s2\_rr\_cur} is partitioned into 8 parallel 12-deep LUTRAM banks (\texttt{s2\_rr\_b0..7}) cleared sequentially during \texttt{ST\_CLR\_MEM};
+  \item \texttt{spk\_ssa\_sum} ($528 \times 4$-bit) and \texttt{h\_uint8} ($96 \times 8$-bit) map to distributed RAMs cleared during \texttt{ST\_CLR\_MEM}.
+\end{itemize}
+This architectural optimization immediately eliminated \textbf{12,027 flip-flops} (dropping from 19,509 to 7,483, $-61.6\%$) and halved Slice LUT utilization (dropping from 23,359 to 10,462, $-55.2\%$).
+
+\subsection{Serial 7-Cycle Telemetry Divider and Output Packing}
+Computing exact percentage spike sparsity (\ref{eq:sparsity}) on-chip without a DSP divider or wide combinational division tree relies on a shift-add numerator scaling and a 7-cycle restoring divider executed inside states \texttt{ST\_FINAL} and \texttt{ST\_DIV\_SPARSITY} (Algorithm~\ref{alg:serial_div}). Because $(64 + 32 + 4) = 100$, the scaled dividend $100\,N_{\mathrm{spk}}$ is formed purely via three wire shifts in a single cycle, followed by seven compare-and-subtract cycles yielding exact 7-bit integer percentages \texttt{[0..100]} at a total cost of just 80\,ns.
+
+\begin{hwalgorithm}{Serial Zero-DSP Sparsity Divider (\texttt{ST\_DIV\_SPARSITY})}{alg:serial_div}
+\textbf{Input:} $N_{\mathrm{spk}}, N_{\mathrm{eval}} \in [0, 65535]$ accumulated across timesteps.\\
+\textbf{Output:} 8-bit integer \texttt{sparsity\_pct} $\in [0, 100]$, packed in \texttt{m\_axis\_tdata[15:8]}.
+\begin{enumerate}
+  \setlength\itemsep{1pt}
+  \item \textbf{In \texttt{ST\_FINAL}:} Form $R \leftarrow (N_{\mathrm{spk}} \ll 12) + (N_{\mathrm{spk}} \ll 11) + (N_{\mathrm{spk}} \ll 8)$ \hfill ($= 100\, N_{\mathrm{spk}} \cdot 2^6$)
+  \item Set $D \leftarrow N_{\mathrm{eval}} \ll 6$, quotient $q \leftarrow 0$, bit index $b \leftarrow 6$.
+  \item \textbf{for} $b = 6$ \textbf{downto} $0$ \textbf{do in \texttt{ST\_DIV\_SPARSITY}:}
+  \item \quad \textbf{if} $R \ge D$ \textbf{then} $R \leftarrow R - D$;\; $q[b] \leftarrow 1$ \textbf{end if}
+  \item \quad $D \leftarrow D \gg 1$
+  \item \textbf{end for}
+  \item $\mathrm{sparsity\_pct} \leftarrow (q \ge 100)\ ?\ 0 : (100 - q)$; transition to \texttt{ST\_WRITE\_OUT}.
+\end{enumerate}
+\end{hwalgorithm}
+
+\subsection{Systematic 100\,MHz Timing Closure Case Study}
+Achieving strict static timing closure at 100.000\,MHz ($T_{\mathrm{clk}} = 10.000$\,ns) without DSP48E1 slices required resolving four critical path bottlenecks revealed by Vivado post-route timing reports (summarized in Fig.~\ref{fig:fsm} and Table~\ref{tab:timing_prog}):
+
+\begin{enumerate}
+  \item \textbf{Combinational 32-bit Divider ($-44.795$\,ns WNS):} Single-cycle sparsity computation \texttt{(active\_spk * 100) / total\_evals} synthesized 135 logic levels (115 cascaded \texttt{CARRY4} blocks). Replacing it with Algorithm~\ref{alg:serial_div} (\texttt{ST\_DIV\_SPARSITY}) reduced logic depth to one 24-bit comparator per cycle.
+  \item \textbf{Asynchronous Reset Recovery ($-2.372$\,ns WNS):} Using \texttt{negedge rst\_n} on thousands of state/accumulator flip-flops created high-fanout async recovery violations via \texttt{LUT1} polarity inversion. Converting all clocked blocks to synchronous active-low \texttt{rst\_n} mapped directly to native \texttt{FDRE} synchronous reset pins, eliminating async recovery paths completely.
+  \item \textbf{BRAM-to-\texttt{Spk1} Fanout ($-19.246$\,ns WNS):} Chaining Block RAM read (2.454\,ns) + LIF leak-add + $V_{\mathrm{th}}$ comparison into a 1,459-load register enable (19.371\,ns route delay) was broken by pipelining every LIF state (\texttt{ST\_LIF1}, \texttt{ST\_CONV2\_LIF}, \texttt{ST\_QKV\_LIF}, \texttt{ST\_SSA\_LIF}) into 4 sub-cycles (\texttt{addr -> bram -> arith\_reg -> write}).
+  \item \textbf{Chained LUT-Multiplier \& Bit-Plane Paths ($-5.727$\,ns $\rightarrow$ $+0.021$\,ns WNS):} Pipelining \texttt{ST\_CONV1} (operand latch before \texttt{mul\_s8\_s8} and max-pool compare), \texttt{ST\_RR\_INIT} (separating \texttt{idx\_c, idx\_k} indexing from \texttt{mul\_s8\_s8} and LUTRAM add), \texttt{ST\_SSA\_CALC} (1-stage \texttt{popcnt16} pipeline register), \texttt{ST\_S1\_EVAL} (3-cycle Stage-1 evaluation), and \texttt{ST\_S2\_L1\_ACT} (latching \texttt{lif\_next\_mem} prior to 0..255 clamping), paired with \texttt{Performance\_ExplorePostRoutePhysOpt}, closed timing cleanly at \textbf{$\mathrm{WNS} = +0.021$\,ns} ($\mathrm{WHS} = +0.023$\,ns, 32,477 endpoints) for Intra and \textbf{$\mathrm{WNS} = +0.004$\,ns} ($\mathrm{WHS} = +0.024$\,ns, 32,464 endpoints) for Inter with \textbf{0 failing endpoints}.
+\end{enumerate}
+
+\begin{table}[t]
+\centering
+\caption{Post-Route 100\,MHz Timing Closure Progression (Vivado 2018.2)}
+\label{tab:timing_prog}
+\scriptsize
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+\textbf{RTL Architecture Revision} & \textbf{WNS (ns)} & \textbf{Failing EP} & \textbf{LUTs} & \textbf{FFs} \\
+\midrule
+Rev 1: Comb Div + Async Rst + FF Arrays & $-44.795$ & 22,932 & 23,359 & 19,509 \\
+Rev 2: Serial Div + Sync Rst + LUTRAM + LIF Pipe & $-5.727$ & 2,465 & 10,449 & 7,378 \\
+Rev 3: + Pipelined Conv1 / RR / SSA / S1\_EVAL & $-0.476$ & 21 & 10,394 & 7,486 \\
+\textbf{Rev 4 (Intra): + S2\_L1\_ACT Pipe + PhysOpt} & \textbf{$+0.021$} & \textbf{0 / 32,477} & \textbf{10,462} & \textbf{7,483} \\
+\textbf{Rev 4 (Inter): Clean Build (DS1$\rightarrow$DS2)} & \textbf{$+0.004$} & \textbf{0 / 32,464} & \textbf{10,380} & \textbf{7,477} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Vivado 2018.2 Build Flow and PYNQ-Z2 Reproducibility}
+To guarantee deterministic hardware reconstruction without GUI ambiguity, the complete Zynq-7020 block design and synthesis/implementation pipeline are scripted in Tcl (\texttt{vivado/build\_v2\_bitstream.tcl}). The Zynq PS7 preset configures DDR3 memory, activates \texttt{FCLK\_CLK0} at 100.000\,MHz with coherent peripheral reset (\texttt{rst\_ps7\_0\_100M}), enables \texttt{S\_AXI\_HP0} via \texttt{axi\_smc}, and binds \texttt{axi\_dma\_0} (\texttt{c\_include\_sg = 0}, 32-bit MM2S/S2MM data and stream widths). Following standard synthesis (\texttt{synth\_1}), implementation applies \texttt{Performance\_ExplorePostRoutePhysOpt} (\texttt{impl\_1}) through bitstream generation and exports matched bitstream (\texttt{.bit}) and hardware handoff (\texttt{.hwh}) files. On the PYNQ-Z2 ARM Cortex-A9 host, \texttt{pynq/test\_v2\_pynqz2.py} loads the bitstream via \texttt{Overlay}, allocates contiguous DMA buffers (\texttt{allocate(shape=(186,), dtype=np.int32)} and \texttt{allocate(shape=(1,), dtype=np.uint32)}), triggers non-blocking receive and transmit transfers (\texttt{recvchannel.transfer} and \texttt{sendchannel.transfer}) synchronized via \texttt{wait()}, records wall-clock latency via \texttt{time.perf\_counter()}, and cross-checks 100\% class and timestep equivalence against the reference integer simulator.
+
+\section{Experimental Results and Hardware Verification}
+\label{sec:results}
+
+\subsection{Bit-Exact RTL Verification (\texttt{xsim}) and Physical Board Setup}
+Prior to physical bitstream deployment, both trained models (\texttt{compact\_ssan\_intra\_v23.pt} and \texttt{compact\_ssan\_inter\_v23.pt}) were exported into ROM hex images and cross-checked in Vivado \texttt{xsim} across 80 balanced MIT-BIH test beats (20 per class). Both bitstreams achieved \textbf{80/80 exact class matches} and \textbf{80/80 exact timestep matches}, measuring 173,551 clock cycles (1.736\,ms) for early-exit normal beats ($t=3$) and 435,075 cycles (4.351\,ms) for full 8-timestep beats at 100\,MHz. Furthermore, during physical AXI DMA evaluation on the AMD-Xilinx PYNQ-Z2 board (\texttt{pynq/test\_v2\_pynqz2.py}), \textbf{every single prediction across all 69,710 evaluated beats} (20,071 Intra + 49,639 Inter) matched the offline integer fixed-point Python simulator cell-for-cell with zero bit errors.
+
+\subsection{Intra-Patient Hardware Performance (Primary Benchmark)}
+Table~\ref{tab:intra_cls} reports the measured PYNQ-Z2 per-class classification metrics on \texttt{mitbih\_intra\_test.npz} ($n=20{,}071$ beats), while Fig.~\ref{fig:cm}(left) shows the exact $4 \times 4$ hardware confusion matrix (17,940 N, 470 S, 1,356 V, and 112 F correctly classified). Our PYNQ-Z2 accelerator attains \textbf{99.04\% overall accuracy} and \textbf{92.36\% macro F1-score}, consistently outperforming both the FPGA and GPU deployments of the Sensors 2026 QCSNN basepaper \cite{banjo2026} (Fig.~\ref{fig:cls_cmp}). Specifically:
+\begin{itemize}
+  \item \textbf{Normal (N):} 99.51\% F1 vs.\ 99.34\% basepaper (+0.17\%), with 99.76\% recall and 93.53\% specificity; only 43 normal beats out of 17,983 are misclassified (30 S, 12 V, 1 F).
+  \item \textbf{SVEB (S):} 89.78\% F1 vs.\ 88.61\% basepaper (+1.17\%), with 93.44\% precision, 86.40\% recall, and 99.83\% specificity.
+  \item \textbf{VEB (V):} 98.12\% F1 vs.\ 96.42\% basepaper (+1.70\%), with 98.55\% precision, 97.69\% recall, and 99.89\% specificity.
+  \item \textbf{Fusion (F):} \textbf{82.05\% F1 vs.\ 74.16\% basepaper (+7.89\%)}, attaining 95.73\% precision and 99.97\% specificity (only 5 non-Fusion beats predicted as F across 19,915 non-F instances).
+\end{itemize}
+Relative to the basepaper's GPU macro F1 (91.10\%) and FPGA macro F1 (89.63\%), our zero-DSP FPGA attains \textbf{+1.26\% higher macro F1 than the basepaper's FP32 GPU reference} and \textbf{+2.73\% higher macro F1 than its FPGA}. In terms of neuromorphic efficiency, the DTC reduces average execution to 5.47 / 8 timesteps (\textbf{31.6\% timestep savings}) with \textbf{84.38\% mean spike sparsity}.
+
+\begin{table}[t]
+\centering
+\caption{Measured PYNQ-Z2 Intra-Patient Arrhythmia Performance ($n=20{,}071$ Beats) vs.\ Basepaper}
+\label{tab:intra_cls}
+\scriptsize
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+\textbf{Class / Metric} & \textbf{Support} & \textbf{Prec. (\%)} & \textbf{Rec. (\%)} & \textbf{Spec. (\%)} & \textbf{F1 (\%)} \\
+\midrule
+Normal (N) & 17,983 & 99.25 & 99.76 & 93.53 & \textbf{99.51} \\
+SVEB (S)   & 544    & 93.44 & 86.40 & 99.83 & \textbf{89.78} \\
+VEB (V)    & 1,388  & 98.55 & 97.69 & 99.89 & \textbf{98.12} \\
+Fusion (F) & 156    & 95.73 & 71.79 & 99.97 & \textbf{82.05} \\
+\midrule
+\textbf{Ours (PYNQ-Z2)} & \textbf{20,071} & \multicolumn{2}{c}{\textbf{Acc: 99.04\%}} & \multicolumn{2}{c}{\textbf{Macro F1: 92.36\%}} \\
+Basepaper FPGA \cite{banjo2026} & 20,071 & \multicolumn{2}{c}{Acc: 99.02\%} & \multicolumn{2}{c}{Macro F1: 89.63\%} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.96\textwidth]{fig1_confusion_matrices.pdf}
+  \caption{Measured $4 \times 4$ hardware confusion matrices on the live AMD-Xilinx PYNQ-Z2 FPGA (@ 100\,MHz): (left) Intra-patient (\texttt{mitbih\_intra\_test.npz}, $n=20{,}071$, 99.04\% Acc); (right) Subject-disjoint Inter-patient (\texttt{mitbih\_inter\_test.npz}, DS1$\rightarrow$DS2, $n=49{,}639$, 91.87\% Acc).}
+  \label{fig:cm}
+\end{figure*}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{fig2_accuracy_f1_vs_basepaper.pdf}
+  \caption{Intra-patient MIT-BIH classification accuracy, macro F1, and per-class F1-score comparison: Proposed SSAN V2.3 FPGA (PYNQ-Z2) vs.\ Sensors 2026 Basepaper FPGA \cite{banjo2026}.}
+  \label{fig:cls_cmp}
+\end{figure}
+
+\subsection{Inter-Patient Hardware Evaluation (DS1$\rightarrow$DS2)}
+Table~\ref{tab:inter_cls}, Fig.~\ref{fig:cm}(right), and Fig.~\ref{fig:dtc} summarize physical PYNQ-Z2 board inference across all $49{,}639$ unseen patient heartbeats in DS2 (\texttt{ssan\_pynqz2\_v2\_inter.bit}). With subject-disjoint DS1 QAT calibration, our hardware reaches \textbf{91.87\% overall DS2 accuracy}, exceeding the basepaper's exploratory DS2 Stage-2 accuracy ($89.31 \pm 1.51\%$) by \textbf{+2.56 percentage points} and outperforming Sellami and Hwang (88.34\%) \cite{sellami2019}. Normal beat F1 improves from 94.6\% (basepaper) to \textbf{96.39\%} (96.11\% precision, 96.68\% recall), while VEB achieves 75.79\% F1 (85.55\% recall, 97.21\% specificity). Moreover, on unseen patients the DTC achieves \textbf{4.68 / 8} average timesteps (\textbf{41.5\% energy/timestep savings}) with \textbf{82.19\% spike sparsity}, sustaining 4.866\,ms/beat (198.6\,beats/s, 249.934\,s total test duration).
+
+\begin{table}[t]
+\centering
+\caption{Measured PYNQ-Z2 Inter-Patient DS1$\rightarrow$DS2 Performance ($n=49{,}639$ Beats) vs.\ Basepaper}
+\label{tab:inter_cls}
+\scriptsize
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+\textbf{Class / Method} & \textbf{Support} & \textbf{Prec. (\%)} & \textbf{Rec. (\%)} & \textbf{Spec. (\%)} & \textbf{F1 (\%)} \\
+\midrule
+Normal (N) & 44,198 & 96.11 & 96.68 & 68.20 & \textbf{96.39} \\
+SVEB (S)   & 1,835  & 22.94 & 6.38  & 99.18 & 9.98 \\
+VEB (V)    & 3,218  & 68.03 & 85.55 & 97.21 & 75.79 \\
+Fusion (F) & 388    & 0.48  & 0.77  & 98.74 & 0.59 \\
+\midrule
+\textbf{Ours DS2 (PYNQ-Z2)} & \textbf{49,639} & \multicolumn{2}{c}{\textbf{Acc: 91.87\%}} & \multicolumn{2}{c}{\textbf{Macro F1: 45.69\%}} \\
+Basepaper Sec.\ 4.8 \cite{banjo2026} & 49,639 & \multicolumn{2}{c}{Acc: 89.31$\pm$1.51\%} & \multicolumn{2}{c}{N F1: 94.6\%, V F1: 80.4\%} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.96\textwidth]{fig_dtc_sop_tradeoff.pdf}
+  \caption{(a) Measured Dynamic Timestep Controller (DTC) timestep reduction and dynamic spike sparsity on PYNQ-Z2 for Intra-patient and Inter-patient workloads; (b) Cross-patient DS2 accuracy and F1 comparison against the uncalibrated SMOTE+random-DS1 baseline and Sensors 2026 Section 4.8 \cite{banjo2026}.}
+  \label{fig:dtc}
+\end{figure*}
+
+\subsection{FPGA Resource Utilization, Power Breakdown, and Latency Decomposition}
+Table~\ref{tab:hw_cmp}, Table~\ref{tab:pwr_brk}, and Fig.~\ref{fig:hw_eff} compare complete post-route Vivado 2018.2 hardware metrics, hierarchical power distribution, and physical PYNQ-Z2 wall-clock DMA throughput against the Sensors 2026 basepaper \cite{banjo2026}. Every hardware efficiency axis shows substantial improvement:
+\begin{itemize}
+  \item \textbf{Zero DSPs:} Eliminates all 220 DSP48E1 slices (0 vs.\ 220, freeing 100\% of hard arithmetic blocks for co-located SoC workloads).
+  \item \textbf{Logic \& Memory Footprint:} Reduces Slice LUTs by \textbf{46.6\%} (10,462 vs.\ 19,580), Flip-Flops by \textbf{68.4\%} (7,483 vs.\ 23,646), and Block RAM by \textbf{72.9\%} (51 \texttt{RAMB18} equiv.\ vs.\ 188 \texttt{RAMB18}).
+  \item \textbf{Power Reduction:} Cuts standalone accelerator IP dynamic power by \textbf{$5.59\times$} (0.059\,W vs.\ 0.330\,W, vector-less post-route analysis) and total Zynq SoC power by \textbf{12.8\%} (1.762\,W vs.\ 2.02\,W), holding silicon junction temperature at $45.3\,^{\circ}\mathrm{C}$ ($64.7\,^{\circ}\mathrm{C}$ max ambient margin at $11.5\,^{\circ}\mathrm{C}/\mathrm{W}$ effective $\theta_{JA}$). Within PL dynamic power (0.091\,W Intra; 0.089\,W Inter), \texttt{ssan\_accelerator\_top\_0} accounts for 0.059\,W (Intra) and 0.056\,W (Inter), while \texttt{axi\_smc} (0.019\,W) and \texttt{axi\_dma\_0} (0.008\,W) handle DMA transport.
+  \item \textbf{Latency \& Throughput:} Physical end-to-end Python AXI DMA testing measures \textbf{5.535\,ms/beat} (175.2\,beats/s) for Intra and \textbf{4.866\,ms/beat} (198.6\,beats/s) for Inter—achieving \textbf{$2.08\times$--$2.37\times$ faster inference} than the basepaper (11.54\,ms, 86.63\,beats/s) and \textbf{$8.1\times$ faster} than PCGQ-CNN (45.1\,ms) \cite{mangaraj2026}. Furthermore, interpolating \texttt{xsim} pure PL latency ($1.736$\,ms at $t=3$ and $4.351$\,ms at $t=8$) at the measured mean timesteps ($5.47/8$ Intra; $4.68/8$ Inter) reveals pure PL execution times of approximately $3.03$\,ms (Intra) and $2.61$\,ms (Inter), attributing $\sim 2.25\text{--}2.50$\,ms solely to synchronous single-beat Python/ARM AXI DMA calls.
+\end{itemize}
+
+\begin{table}[t]
+\centering
+\caption{Complete FPGA Resource, Power, Timing, and Throughput Comparison on Zynq-7020 (PYNQ-Z2 @ 100\,MHz)}
+\label{tab:hw_cmp}
+\scriptsize
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Metric} & \textbf{Basepaper \cite{banjo2026}} & \textbf{Ours Intra} & \textbf{Ours Inter} \\
+\midrule
+Design Flow & Vitis HLS & \textbf{Pure Verilog RTL} & \textbf{Pure Verilog RTL} \\
+Parameters & 65,539 & \textbf{55,898} & \textbf{55,898} \\
+DSP48E1 Slices (220) & 220 (100\%) & \textbf{0 (0.00\%)} & \textbf{0 (0.00\%)} \\
+Slice LUTs (53,200) & 19,580 (36.80\%) & \textbf{10,462 (19.67\%)} & \textbf{10,380 (19.51\%)} \\
+Slice FFs (106,400) & 23,646 (22.22\%) & \textbf{7,483 (7.03\%)} & \textbf{7,477 (7.03\%)} \\
+BRAM (\texttt{RAMB18} / 280) & 188 (67.14\%) & \textbf{51 (18.21\%)} & \textbf{51 (18.21\%)} \\
+Post-Route WNS / WHS & --- & \textbf{$+0.021$ / $+0.023$\,ns} & \textbf{$+0.004$ / $+0.024$\,ns} \\
+Accel IP Power & 0.330\,W & \textbf{0.059\,W} & \textbf{0.056\,W} \\
+Total SoC Power & 2.02\,W & \textbf{1.762\,W} & \textbf{1.761\,W} \\
+Measured Avg Latency & 11.54\,ms & \textbf{5.535\,ms} & \textbf{4.866\,ms} \\
+Max Latency & --- & 9.523\,ms & 16.763\,ms \\
+Measured Throughput & 86.63\,bps & \textbf{175.2\,bps} & \textbf{198.6\,bps} \\
+Test Duration & --- & 114.556\,s & 249.934\,s \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Post-Route Vivado Power Decomposition Across Zynq-7020 Subsystems (Watts)}
+\label{tab:pwr_brk}
+\scriptsize
+\begin{tabular}{@{}lcc@{}}
+\toprule
+\textbf{On-Chip Power Component} & \textbf{Intra Build (W)} & \textbf{Inter Build (W)} \\
+\midrule
+PS7 ARM Processing System (Dynamic) & 1.530 & 1.530 \\
+Device Static Power & 0.141 & 0.141 \\
+PL Clock Network & 0.026 & 0.026 \\
+PL Routing Signals & 0.027 & 0.026 \\
+PL Slice Logic (LUT + CARRY4 + LUTRAM) & 0.023 & 0.022 \\
+PL Block RAM (\texttt{weight\_rom}, buffers) & 0.015 & 0.015 \\
+\midrule
+\quad \textit{IP Hierarchy:} \texttt{ssan\_accelerator\_top\_0} & \textbf{0.059} & \textbf{0.056} \\
+\quad \textit{IP Hierarchy:} \texttt{axi\_smc} (SmartConnect) & 0.019 & 0.020 \\
+\quad \textit{IP Hierarchy:} \texttt{axi\_dma\_0} & 0.008 & 0.009 \\
+\midrule
+\textbf{Total Zynq-7020 On-Chip Power} & \textbf{1.762} & \textbf{1.761} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{fig3_fpga_efficiency_vs_basepaper.pdf}
+  \caption{Normalized Zynq-7020 FPGA hardware utilization, accelerator power, and measured latency efficiency compared against Sensors 2026 Basepaper \cite{banjo2026} (lower is better across all metrics).}
+  \label{fig:hw_eff}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\caption{Latency Decomposition Between Pure PL Cycle Execution (\texttt{xsim}) and Live AXI DMA Wall-Clock}
+\label{tab:lat_decomp}
+\scriptsize
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Execution Stage / Path} & \textbf{Cycles (@ 100\,MHz)} & \textbf{PL Time (ms)} & \textbf{Board Wall-Clock} \\
+\midrule
+DTC Early Exit ($T_{\mathrm{exec}}=3$) & 173,551 & 1.736 & --- \\
+Full Depth ($T_{\mathrm{exec}}=8$ + S2) & 435,075 & 4.351 & --- \\
+\midrule
+Intra Avg ($T_{\mathrm{exec}}=5.47/8$) & $\approx 302{,}776$ & $\approx 3.028$ & \textbf{5.535\,ms} (175.2\,bps) \\
+Inter Avg ($T_{\mathrm{exec}}=4.68/8$) & $\approx 261{,}465$ & $\approx 2.615$ & \textbf{4.866\,ms} (198.6\,bps) \\
+Basepaper QCSNN \cite{banjo2026} & --- & --- & 11.540\,ms (86.63\,bps) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:lat_decomp} further separates pure PL silicon compute time from host-side Linux PYNQ DMA overhead. In both protocols, deterministic early termination saves 31.6\% (Intra) and 41.5\% (Inter) of recurrent timesteps, leaving $\approx 2.25\text{--}2.51$\,ms per beat attributable strictly to synchronous single-beat ARM Python DMA API overhead. Even including full userspace host synchronization, sustained real-time throughput exceeds MIT-BIH acquisition rates ($\sim 1.2\text{--}2.0$\,beats/s) by over two orders of magnitude ($88\times\text{--}165\times$ real time).
+
+\begin{table}[t]
+\centering
+\caption{Hardware Confusion Matrix Counts and Hardware-vs.-Simulator Bit Parity Across Both Protocols}
+\label{tab:cm_parity}
+\scriptsize
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+\textbf{Protocol} & \textbf{True $\downarrow$ / Pred $\rightarrow$} & \textbf{N} & \textbf{S} & \textbf{V} & \textbf{F} & \textbf{Bit-Exact} \\
+\midrule
+Intra & Normal (N) & \textbf{17,940} & 30 & 12 & 1 & 100\% \\
+($20{,}071$) & SVEB (S)   & 70 & \textbf{470} & 4 & 0 & 100\% \\
+       & VEB (V)    & 25 & 3 & \textbf{1,356} & 4 & 100\% \\
+       & Fusion (F) & 40 & 0 & 4 & \textbf{112} & 100\% \\
+\midrule
+Inter & Normal (N) & \textbf{42,730} & 382 & 479 & 607 & 100\% \\
+($49{,}639$) & SVEB (S)   & 920 & \textbf{117} & 794 & 4 & 100\% \\
+       & VEB (V)    & 446 & 11 & \textbf{2,753} & 8 & 100\% \\
+       & Fusion (F) & 364 & 0 & 21 & \textbf{3} & 100\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:cm_parity} consolidates the complete physical hardware confusion matrices for archival reproducibility. Notice the exceptionally clean diagonal separation under Intra-patient deployment: out of 1,388 ground-truth VEB beats, only 25 fall into Normal, 3 into SVEB, and 4 into Fusion, while 17,940 of 17,983 Normal beats are cleanly rejected early or classified correctly with a net overall error rate below 1.0\% ($193/20{,}071$ total errors). Across both protocols combined ($n=69{,}710$ beats), integer Python simulation and live PYNQ-Z2 silicon agree on 69,710/69,710 outputs.
+
+\section{Discussion and Limitations}
+\label{sec:discussion}
+
+Several architectural insights and remaining limitations merit explicit consideration. First, while our Intra-patient accuracy (99.04\%) and macro F1 (92.36\%) outperform all quantized edge baselines—including cutting Fusion false positives to just 5/19,915 non-F instances—minority SVEB (9.98\% F1) and Fusion (0.59\% F1) discrimination under the strict subject-disjoint DS1$\rightarrow$DS2 Inter-patient shift remains challenging despite boosting overall DS2 accuracy to 91.87\%. Inspecting the DS2 confusion matrix in Fig.~\ref{fig:cm}(right) reveals the physiological root cause: 920 of 1,835 unseen SVEB beats fall into Normal and 794 into VEB due to unseen patient ectopic QRS variability, while DS1 contains only 414 total Fusion examples—372 originating from a single subject (record 208). Incorporating multi-scale temporal convolutions or unsupervised subject-adaptive bias calibration within our 0-DSP SNN framework represents a promising avenue for further minority-class generalization.
+
+Second, decomposing physical PYNQ-Z2 latency reveals substantial headroom beyond the measured 175.2--198.6\,beats/s. Because \texttt{xsim} requires only 1.736\,ms for early-exit beats and 4.351\,ms for full 8-step beats, batching multiple heartbeats into contiguous Scatter/Gather AXI DMA descriptor rings would amortize Linux PYNQ userspace synchronization ($\sim 2.4$\,ms/beat), pushing sustained real-time throughput above 300--400\,beats/s without altering a single line of Verilog RTL. Similarly, instantiating dual parallel \texttt{ssan\_accelerator\_top} lanes would still occupy under 40\% of Zynq-7020 LUTs and 37\% of BRAMs while still consuming 0/220 DSPs.
+
+Finally, our evaluation relies on single-lead (MLII) MIT-BIH recordings segmented around reference R-peak annotations; integrating an integer hardware Pan--Tompkins QRS front-end \cite{pantompkins1985} directly upstream of the \texttt{Conv1} BRAM buffer and validating under ambulatory motion-artifact noise remain important clinical engineering steps prior to wearable tape-out.
+
+\section{Conclusion}
+\label{sec:conclusion}
+
+We presented \textbf{Compact Hardware SSAN V2.3}, a 55,898-parameter, zero-DSP quantized Spiking Self-Attention accelerator implemented in pure Verilog RTL and verified physically on an AMD-Xilinx PYNQ-Z2 FPGA at 100\,MHz. By combining a static Q4.4 Conv1D front-end, multiplier-free 45-bin \textit{popcount} self-attention, a 2-neuron Dynamic Timestep Controller early exit, bit-plane Stage-2 readout, distributed LUTRAM banking, a 7-cycle serial divider, and pipelined timing closure ($\mathrm{WNS} = +0.021$\,ns), the accelerator establishes 100\% bit-exact parity across 69,710 live hardware heartbeats. On the Intra-patient MIT-BIH benchmark ($n=20{,}071$), the system achieves \textbf{99.04\% accuracy} and \textbf{92.36\% macro F1} at \textbf{5.535\,ms/beat} and \textbf{59\,mW} accelerator IP power—simultaneously advancing accuracy, F1, latency ($2.08\times$), DSP elimination (0 vs.\ 220), memory efficiency ($-72.9\%$ BRAM), and power ($5.59\times$) relative to the Sensors 2026 FPGA state of the art, while improving cross-patient DS2 accuracy to \textbf{91.87\%}.
+
+\begin{thebibliography}{30}
+
+\bibitem{banjo2026}
+O.~Banjo and B.~Ghoraani, ``QCSNN: A Cascaded Quantized Spiking Neural Network for Real-Time ECG Arrhythmia Detection on Edge Hardware,'' \textit{Sensors}, vol.~26, no.~12, art.~3723, 2026.
+
+\bibitem{alkhatib2018}
+S.~M.~Al-Khatib et al., ``2017 AHA/ACC/HRS guideline for management of patients with ventricular arrhythmias and the prevention of sudden cardiac death,'' \textit{Circulation}, vol.~138, pp.~e272--e391, 2018.
+
+\bibitem{hannun2019}
+A.~Y.~Hannun et al., ``Cardiologist-level arrhythmia detection and classification in ambulatory electrocardiograms using a deep neural network,'' \textit{Nat. Med.}, vol.~25, pp.~65--69, 2019.
+
+\bibitem{binici2010}
+Z.~Binici, T.~Intzilakis, O.~W.~Nielsen, L.~K{\o}ber, and A.~Sajadieh, ``Excessive supraventricular ectopic activity and increased risk of atrial fibrillation and stroke,'' \textit{Circulation}, vol.~121, pp.~1904--1911, 2010.
+
+\bibitem{moody2001}
+G.~B.~Moody and R.~G.~Mark, ``The impact of the MIT-BIH arrhythmia database,'' \textit{IEEE Eng. Med. Biol. Mag.}, vol.~20, no.~3, pp.~45--50, May--Jun.~2001.
+
+\bibitem{goldberger2000}
+A.~L.~Goldberger et al., ``PhysioBank, PhysioToolkit, and PhysioNet: Components of a new research resource for complex physiologic signals,'' \textit{Circulation}, vol.~101, pp.~e215--e220, 2000.
+
+\bibitem{dechazal2004}
+P.~de~Chazal, M.~O'Dwyer, and R.~B.~Reilly, ``Automatic classification of heartbeats using ECG morphology and heartbeat interval features,'' \textit{IEEE Trans. Biomed. Eng.}, vol.~51, pp.~1196--1206, 2004.
+
+\bibitem{pantompkins1985}
+J.~Pan and W.~J.~Tompkins, ``A Real-Time QRS Detection Algorithm,'' \textit{IEEE Trans. Biomed. Eng.}, vol.~BME-32, pp.~230--236, 1985.
+
+\bibitem{kiranyaz2016}
+S.~Kiranyaz, T.~Ince, and M.~Gabbouj, ``Real-Time Patient-Specific ECG Classification by 1-D Convolutional Neural Networks,'' \textit{IEEE Trans. Biomed. Eng.}, vol.~63, pp.~664--675, 2016.
+
+\bibitem{saadatnejad2020}
+S.~Saadatnejad, M.~Oveisi, and M.~Hashemi, ``LSTM-Based ECG Classification for Continuous Monitoring on Personal Wearable Devices,'' \textit{IEEE J. Biomed. Health Inform.}, vol.~24, pp.~515--523, 2020.
+
+\bibitem{islam2023}
+M.~S.~Islam et al., ``HARDC: A novel ECG-based heartbeat classification method to detect arrhythmia using hierarchical attention based dual structured RNN with dilated CNN,'' \textit{Neural Netw.}, vol.~162, pp.~271--287, 2023.
+
+\bibitem{prakash2025}
+A.~J.~Prakash and M.~Atef, ``A lightweight deep learning approach for patient-specific electrocardiogram beat classification using local and long-term dependencies,'' \textit{Eng. Appl. Artif. Intell.}, vol.~152, art.~110754, 2025.
+
+\bibitem{sellami2019}
+A.~Sellami and H.~Hwang, ``A robust deep convolutional neural network with batch-weighted loss for heartbeat classification,'' \textit{Expert Syst. Appl.}, vol.~122, pp.~75--84, 2019.
+
+\bibitem{mondejar2019}
+V.~Mond{\'e}jar-Guerra et al., ``Heartbeat classification fusing temporal and morphological information of ECGs via ensemble of classifiers,'' \textit{Biomed. Signal Process. Control}, vol.~47, pp.~41--48, 2019.
+
+\bibitem{lin2017}
+T.-Y.~Lin, P.~Goyal, R.~Girshick, K.~He, and P.~Doll{\'a}r, ``Focal loss for dense object detection,'' in \textit{Proc. IEEE Int. Conf. Comput. Vis. (ICCV)}, Venice, Italy, 2017, pp.~2980--2988.
+
+\bibitem{xiao2023}
+Q.~Xiao et al., ``Deep Learning-Based ECG Arrhythmia Classification: A Systematic Review,'' \textit{Appl. Sci.}, vol.~13, art.~4964, 2023.
+
+\bibitem{neftci2019}
+E.~O.~Neftci, H.~Mostafa, and F.~Zenke, ``Surrogate gradient learning in spiking neural networks: Bringing the power of gradient-based optimization to spiking neural networks,'' \textit{IEEE Signal Process. Mag.}, vol.~36, pp.~51--63, 2019.
+
+\bibitem{wu2018}
+Y.~Wu, L.~Deng, G.~Li, J.~Zhu, and L.~Shi, ``Spatio-temporal backpropagation for training high-performance spiking neural networks,'' \textit{Front. Neurosci.}, vol.~12, art.~331, 2018.
+
+\bibitem{eshraghian2023}
+J.~K.~Eshraghian et al., ``Training spiking neural networks using lessons from deep learning,'' \textit{Proc. IEEE}, vol.~111, pp.~1016--1054, 2023.
+
+\bibitem{rathi2023}
+N.~Rathi and K.~Roy, ``DIET-SNN: Direct input encoding with leakage and threshold optimization in deep spiking neural networks,'' \textit{IEEE Trans. Neural Netw. Learn. Syst.}, vol.~34, pp.~3174--3182, 2023.
+
+\bibitem{zhou2023}
+Z.~Zhou, Y.~Zhu, C.~He, Y.~Wang, S.~Yan, Y.~Tian, and L.~Yuan, ``Spikformer: When Spiking Neural Network Meets Transformer,'' in \textit{Proc. Int. Conf. Learn. Represent. (ICLR)}, 2023.
+
+\bibitem{yan2021}
+Z.~Yan, J.~Zhou, and W.~F.~Wong, ``Energy efficient ECG classification with spiking neural network,'' \textit{Biomed. Signal Process. Control}, vol.~63, art.~102170, 2021.
+
+\bibitem{feng2022}
+Y.~Feng, S.~Geng, J.~Chu, Z.~Fu, and S.~Hong, ``Building and training a deep spiking neural network for ECG classification,'' \textit{Biomed. Signal Process. Control}, vol.~77, art.~103749, 2022.
+
+\bibitem{choi2024}
+H.~Choi, J.~Park, J.~Lee, and D.~Sim, ``Review on spiking neural network-based ECG classification methods for low-power environments,'' \textit{Biomed. Eng. Lett.}, vol.~14, pp.~1065--1088, 2024.
+
+\bibitem{xing2022}
+Y.~Xing, G.~Di~Caterina, and J.~Soraghan, ``Accurate ECG classification based on spiking neural network and attentional mechanism for real-time implementation on personal portable devices,'' \textit{Electronics}, vol.~11, art.~1889, 2022.
+
+\bibitem{chu2022}
+H.~Chu et al., ``A Neuromorphic Processing System with Spike-Driven SNN Processor for Wearable ECG Classification,'' \textit{IEEE Trans. Biomed. Circuits Syst.}, vol.~16, pp.~511--523, 2022.
+
+\bibitem{scrugli2024}
+M.~A.~Scrugli, P.~Busia, G.~Leone, and P.~Meloni, ``On-FPGA Spiking Neural Networks for Integrated Near-Sensor ECG Analysis,'' in \textit{Proc. Design, Autom. Test Eur. Conf. (DATE)}, Valencia, Spain, 2024, pp.~1--6.
+
+\bibitem{mangaraj2026}
+S.~Mangaraj, K.~Mahapatra, and S.~Ari, ``Cardiac arrhythmia classification system: An optimized HLS-based hardware implementation on PYNQ platform,'' \textit{Microprocess. Microsyst.}, vol.~120, art.~105225, 2026.
+
+\bibitem{lu2022}
+J.~Lu, D.~Liu, X.~Cheng, L.~Wei, A.~Hu, and X.~Zou, ``An efficient unstructured sparse convolutional neural network accelerator for wearable ECG classification device,'' \textit{IEEE Trans. Circuits Syst. I, Reg. Papers}, vol.~69, pp.~4572--4582, 2022.
+
+\bibitem{gholami2021}
+A.~Gholami, S.~Kim, Z.~Dong, Z.~Yao, M.~W.~Mahoney, and K.~Keutzer, ``A Survey of Quantization Methods for Efficient Neural Network Inference,'' \textit{arXiv preprint arXiv:2103.13630}, 2021.
+
+\end{thebibliography}
+
+\end{document}
