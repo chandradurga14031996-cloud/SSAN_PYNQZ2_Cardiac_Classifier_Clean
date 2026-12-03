@@ -37,7 +37,7 @@ src/Untitled-1.py
 .DS_Store
 Thumbs.db
 
-# LaTeX build auxiliaries
+# LaTeX build auxiliaries & release zip
 *.aux
 *.bbl
 *.blg
@@ -47,3 +47,4 @@ Thumbs.db
 *.fdb_latexmk
 *.synctex.gz
 paper/tex_probe*
+paper/*.zip
